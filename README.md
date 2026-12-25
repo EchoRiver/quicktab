@@ -1,4 +1,4 @@
-# TabFiler
+# QuickTab
 
 轻量、极速、专为效率打造的 Windows 多标签文件管理器（基于 **Tauri 2 + Rust + React**）。
 

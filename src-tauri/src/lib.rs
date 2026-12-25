@@ -211,13 +211,13 @@ pub fn run() {
 
             // Build minimal tray menu
             let show_item = MenuItem::with_id(app, "show", "显示 / 隐藏 (Alt+E)", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "彻底退出 TabFiler", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "彻底退出 QuickTab", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
 
             if let Some(icon) = app.default_window_icon().cloned() {
                 let _ = TrayIconBuilder::new()
                     .icon(icon)
-                    .tooltip("TabFiler (Alt+E 唤出)")
+                    .tooltip("QuickTab (Alt+E 唤出)")
                     .menu(&menu)
                     .show_menu_on_left_click(false)
                     .on_menu_event(|app, event| match event.id.as_ref() {
@@ -296,5 +296,5 @@ pub fn run() {
             quit_app
         ])
         .run(tauri::generate_context!())
-        .expect("error while running TabFiler");
+        .expect("error while running QuickTab");
 }

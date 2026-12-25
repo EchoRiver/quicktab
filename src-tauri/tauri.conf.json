@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "TabFiler",
+  "productName": "QuickTab",
   "version": "0.1.0",
   "identifier": "com.tabfiler.app",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "TabFiler",
+        "title": "QuickTab",
         "width": 1160,
         "height": 740,
         "minWidth": 780,

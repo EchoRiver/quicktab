@@ -412,7 +412,7 @@ export function App() {
         className="w-full h-full flex items-center justify-center text-[13px]"
         style={{ background: "var(--tf-chrome)", color: "var(--tf-muted)" }}
       >
-        正在加载 TabFiler...
+        正在加载 QuickTab...
       </div>
     );
   }
