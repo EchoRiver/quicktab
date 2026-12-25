@@ -1,0 +1,688 @@
+import { create } from "zustand";
+import { api } from "./api";
+import type {
+  AppSettings,
+  ClipboardState,
+  FavoriteItem,
+  PaneId,
+  PinnedFolder,
+  SortField,
+  TabState,
+  UndoItem,
+  Workspace,
+} from "./types";
+import { generateId, getDirTitle, getParentPath, isSamePath, normalizeWinPath } from "./utils";
+
+function makeTab(path: string): TabState {
+  const normalized = normalizeWinPath(path);
+  return {
+    id: generateId(),
+    title: getDirTitle(normalized),
+    path: normalized,
+    history: [normalized],
+    historyIndex: 0,
+    scrollTop: 0,
+    sortBy: "name",
+    sortOrder: "asc",
+    selectedPaths: [],
+    filter: "",
+  };
+}
+
+interface AppStore {
+  hydrated: boolean;
+  activePane: PaneId;
+  splitEnabled: boolean;
+  splitRatio: number;
+  leftTabs: TabState[];
+  leftActiveTabId: string;
+  rightTabs: TabState[];
+  rightActiveTabId: string;
+  closedTabs: TabState[];
+  favorites: FavoriteItem[];
+  pinnedFolders: Record<string, PinnedFolder>;
+  workspaces: Workspace[];
+  settings: AppSettings;
+  clipboard: ClipboardState | null;
+  draggingPaths: string[];
+  dragCursor: { x: number; y: number } | null;
+  dragHoverTarget:
+    | { kind: "new-tab"; pane: PaneId }
+    | { kind: "dir"; path: string }
+    | { kind: "trash" }
+    | null;
+  undoStack: UndoItem[];
+  lastVisitedChild: Record<string, string>; // parentPath -> childPath to highlight on Back/Up
+  toast: { message: string; kind: "info" | "success" | "error" } | null;
+
+  hydrate: (fallbackPath: string) => Promise<void>;
+  persistSession: () => void;
+  persistFavorites: () => void;
+  persistPinned: () => void;
+  persistWorkspaces: () => void;
+  persistSettings: () => void;
+
+  showToast: (message: string, kind?: "info" | "success" | "error") => void;
+  setActivePane: (pane: PaneId) => void;
+  toggleSplit: () => void;
+  setSplitRatio: (ratio: number) => void;
+
+  getActiveTab: (pane?: PaneId) => TabState;
+  addTab: (path: string, pane?: PaneId, allowDuplicate?: boolean) => void;
+  closeTab: (tabId: string, pane: PaneId) => void;
+  closeLeftTabs: (tabId: string, pane: PaneId) => void;
+  closeRightTabs: (tabId: string, pane: PaneId) => void;
+  closeOtherTabs: (tabId: string, pane: PaneId) => void;
+  reopenClosedTab: () => void;
+  selectTab: (tabId: string, pane: PaneId) => void;
+  reorderTabs: (pane: PaneId, fromIndex: number, toIndex: number) => void;
+  navigate: (path: string, pane?: PaneId, pushHistory?: boolean) => void;
+  goBack: (pane?: PaneId) => void;
+  goForward: (pane?: PaneId) => void;
+  goUp: (pane?: PaneId) => void;
+  setSort: (field: SortField, pane?: PaneId) => void;
+  setFilter: (filter: string, pane?: PaneId) => void;
+  setSelectedPaths: (paths: string[], pane?: PaneId) => void;
+  setScrollTop: (top: number, pane?: PaneId) => void;
+
+  toggleFavorite: (path: string) => void;
+  pinFolder: (path: string, color: string, pinTopBar: boolean, pinInDir: boolean) => void;
+  unpinFolder: (path: string, scope: "top" | "dir" | "all") => void;
+
+  saveWorkspace: (name: string) => void;
+  applyWorkspace: (ws: Workspace) => void;
+  deleteWorkspace: (id: string) => void;
+
+  updateSettings: (partial: Partial<AppSettings>) => void;
+  setClipboard: (clip: ClipboardState | null) => void;
+  setDraggingPaths: (paths: string[]) => void;
+  setDragCursor: (cursor: { x: number; y: number } | null) => void;
+  setDragHoverTarget: (
+    target:
+      | { kind: "new-tab"; pane: PaneId }
+      | { kind: "dir"; path: string }
+      | { kind: "trash" }
+      | null
+  ) => void;
+  endPointerDrag: () => void;
+  pushUndo: (item: UndoItem) => void;
+  popUndo: () => UndoItem | undefined;
+}
+
+const DEFAULT_PATH = "C:\\";
+const initLeft = makeTab(DEFAULT_PATH);
+const initRight = makeTab(DEFAULT_PATH);
+
+let toastTimer: number | undefined;
+let sessionTimer: number | undefined;
+
+export const useStore = create<AppStore>((set, get) => ({
+  hydrated: false,
+  activePane: "left",
+  splitEnabled: false,
+  splitRatio: 0.5,
+  leftTabs: [initLeft],
+  leftActiveTabId: initLeft.id,
+  rightTabs: [initRight],
+  rightActiveTabId: initRight.id,
+  closedTabs: [],
+  favorites: [],
+  pinnedFolders: {},
+  workspaces: [],
+  settings: {
+    theme: "dark",
+    showHidden: false,
+    defaultShell: "cmd",
+    viewMode: "list",
+    startMinimized: false,
+  },
+  clipboard: null,
+  draggingPaths: [],
+  dragCursor: null,
+  dragHoverTarget: null,
+  undoStack: [],
+  lastVisitedChild: {},
+  toast: null,
+
+  hydrate: async (fallbackPath: string) => {
+    try {
+      const [sessRaw, favRaw, pinRaw, wsRaw, setRaw] = await Promise.all([
+        api.loadAppJson("session.json"),
+        api.loadAppJson("favorites.json"),
+        api.loadAppJson("pinned_folders.json"),
+        api.loadAppJson("workspaces.json"),
+        api.loadAppJson("settings.json"),
+      ]);
+
+      const updates: Partial<AppStore> = { hydrated: true };
+
+      if (favRaw) updates.favorites = JSON.parse(favRaw);
+      if (pinRaw) updates.pinnedFolders = JSON.parse(pinRaw);
+      if (wsRaw) updates.workspaces = JSON.parse(wsRaw);
+      if (setRaw) updates.settings = { ...get().settings, ...JSON.parse(setRaw) };
+
+      if (sessRaw) {
+        const s = JSON.parse(sessRaw);
+        if (Array.isArray(s.leftTabs) && s.leftTabs.length > 0) {
+          updates.leftTabs = s.leftTabs;
+          updates.leftActiveTabId = s.leftActiveTabId || s.leftTabs[0].id;
+        }
+        if (Array.isArray(s.rightTabs) && s.rightTabs.length > 0) {
+          updates.rightTabs = s.rightTabs;
+          updates.rightActiveTabId = s.rightActiveTabId || s.rightTabs[0].id;
+        }
+        if (typeof s.splitEnabled === "boolean") updates.splitEnabled = s.splitEnabled;
+        if (typeof s.splitRatio === "number") updates.splitRatio = s.splitRatio;
+      } else {
+        const t1 = makeTab(fallbackPath);
+        const t2 = makeTab(fallbackPath);
+        updates.leftTabs = [t1];
+        updates.leftActiveTabId = t1.id;
+        updates.rightTabs = [t2];
+        updates.rightActiveTabId = t2.id;
+      }
+
+      set(updates);
+    } catch {
+      const t1 = makeTab(fallbackPath);
+      const t2 = makeTab(fallbackPath);
+      set({
+        hydrated: true,
+        leftTabs: [t1],
+        leftActiveTabId: t1.id,
+        rightTabs: [t2],
+        rightActiveTabId: t2.id,
+      });
+    }
+  },
+
+  persistSession: () => {
+    window.clearTimeout(sessionTimer);
+    sessionTimer = window.setTimeout(() => {
+      const st = get();
+      const payload = {
+        splitEnabled: st.splitEnabled,
+        splitRatio: st.splitRatio,
+        leftTabs: st.leftTabs.map((t) => ({ ...t, filter: "", selectedPaths: [] })),
+        leftActiveTabId: st.leftActiveTabId,
+        rightTabs: st.rightTabs.map((t) => ({ ...t, filter: "", selectedPaths: [] })),
+        rightActiveTabId: st.rightActiveTabId,
+      };
+      void api.saveAppJson("session.json", JSON.stringify(payload));
+    }, 250);
+  },
+
+  persistFavorites: () => {
+    void api.saveAppJson("favorites.json", JSON.stringify(get().favorites));
+  },
+
+  persistPinned: () => {
+    void api.saveAppJson("pinned_folders.json", JSON.stringify(get().pinnedFolders));
+  },
+
+  persistWorkspaces: () => {
+    void api.saveAppJson("workspaces.json", JSON.stringify(get().workspaces));
+  },
+
+  persistSettings: () => {
+    void api.saveAppJson("settings.json", JSON.stringify(get().settings));
+  },
+
+  showToast: (message, kind = "info") => {
+    window.clearTimeout(toastTimer);
+    set({ toast: { message, kind } });
+    toastTimer = window.setTimeout(() => set({ toast: null }), 2400);
+  },
+
+  setActivePane: (pane) => set({ activePane: pane }),
+
+  toggleSplit: () => {
+    set((s) => ({
+      splitEnabled: !s.splitEnabled,
+      activePane: !s.splitEnabled ? s.activePane : "left",
+    }));
+    get().persistSession();
+  },
+
+  setSplitRatio: (ratio) => {
+    set({ splitRatio: Math.min(0.8, Math.max(0.2, ratio)) });
+    get().persistSession();
+  },
+
+  getActiveTab: (pane) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const tabs = p === "left" ? st.leftTabs : st.rightTabs;
+    const id = p === "left" ? st.leftActiveTabId : st.rightActiveTabId;
+    return tabs.find((t) => t.id === id) || tabs[0];
+  },
+
+  addTab: (path, pane, allowDuplicate = false) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const normalized = normalizeWinPath(path);
+    const tabs = p === "left" ? st.leftTabs : st.rightTabs;
+
+    if (!allowDuplicate) {
+      const existing = tabs.find((t) => isSamePath(t.path, normalized));
+      if (existing) {
+        if (p === "left") set({ leftActiveTabId: existing.id, activePane: p });
+        else set({ rightActiveTabId: existing.id, activePane: p });
+        return;
+      }
+    }
+
+    const tab = makeTab(normalized);
+    if (p === "left") {
+      set({ leftTabs: [...tabs, tab], leftActiveTabId: tab.id, activePane: p });
+    } else {
+      set({ rightTabs: [...tabs, tab], rightActiveTabId: tab.id, activePane: p });
+    }
+    get().persistSession();
+  },
+
+  closeTab: (tabId, pane) => {
+    const st = get();
+    const tabs = pane === "left" ? st.leftTabs : st.rightTabs;
+    if (tabs.length <= 1) return; // keep at least 1 tab per pane
+    const idx = tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    const closed = tabs[idx];
+    const nextTabs = tabs.filter((t) => t.id !== tabId);
+    const activeId = pane === "left" ? st.leftActiveTabId : st.rightActiveTabId;
+    const nextActiveId =
+      activeId === tabId
+        ? nextTabs[Math.max(0, idx - 1)].id
+        : activeId;
+
+    if (pane === "left") {
+      set({
+        leftTabs: nextTabs,
+        leftActiveTabId: nextActiveId,
+        closedTabs: [closed, ...st.closedTabs].slice(0, 20),
+      });
+    } else {
+      set({
+        rightTabs: nextTabs,
+        rightActiveTabId: nextActiveId,
+        closedTabs: [closed, ...st.closedTabs].slice(0, 20),
+      });
+    }
+    get().persistSession();
+  },
+
+  closeLeftTabs: (tabId, pane) => {
+    const st = get();
+    const tabs = pane === "left" ? st.leftTabs : st.rightTabs;
+    const idx = tabs.findIndex((t) => t.id === tabId);
+    if (idx <= 0) return;
+    const removed = tabs.slice(0, idx);
+    const nextTabs = tabs.slice(idx);
+    const activeId = pane === "left" ? st.leftActiveTabId : st.rightActiveTabId;
+    const nextActiveId = nextTabs.some((t) => t.id === activeId) ? activeId : tabId;
+    if (pane === "left") {
+      set({
+        leftTabs: nextTabs,
+        leftActiveTabId: nextActiveId,
+        closedTabs: [...removed.reverse(), ...st.closedTabs].slice(0, 20),
+      });
+    } else {
+      set({
+        rightTabs: nextTabs,
+        rightActiveTabId: nextActiveId,
+        closedTabs: [...removed.reverse(), ...st.closedTabs].slice(0, 20),
+      });
+    }
+    get().persistSession();
+  },
+
+  closeRightTabs: (tabId, pane) => {
+    const st = get();
+    const tabs = pane === "left" ? st.leftTabs : st.rightTabs;
+    const idx = tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1 || idx >= tabs.length - 1) return;
+    const removed = tabs.slice(idx + 1);
+    const nextTabs = tabs.slice(0, idx + 1);
+    const activeId = pane === "left" ? st.leftActiveTabId : st.rightActiveTabId;
+    const nextActiveId = nextTabs.some((t) => t.id === activeId) ? activeId : tabId;
+    if (pane === "left") {
+      set({
+        leftTabs: nextTabs,
+        leftActiveTabId: nextActiveId,
+        closedTabs: [...removed.reverse(), ...st.closedTabs].slice(0, 20),
+      });
+    } else {
+      set({
+        rightTabs: nextTabs,
+        rightActiveTabId: nextActiveId,
+        closedTabs: [...removed.reverse(), ...st.closedTabs].slice(0, 20),
+      });
+    }
+    get().persistSession();
+  },
+
+  closeOtherTabs: (tabId, pane) => {
+    const st = get();
+    const tabs = pane === "left" ? st.leftTabs : st.rightTabs;
+    if (tabs.length <= 1) return;
+    const keep = tabs.find((t) => t.id === tabId);
+    if (!keep) return;
+    const removed = tabs.filter((t) => t.id !== tabId);
+    if (pane === "left") {
+      set({
+        leftTabs: [keep],
+        leftActiveTabId: keep.id,
+        closedTabs: [...removed.reverse(), ...st.closedTabs].slice(0, 20),
+      });
+    } else {
+      set({
+        rightTabs: [keep],
+        rightActiveTabId: keep.id,
+        closedTabs: [...removed.reverse(), ...st.closedTabs].slice(0, 20),
+      });
+    }
+    get().persistSession();
+  },
+
+  reopenClosedTab: () => {
+    const st = get();
+    if (st.closedTabs.length === 0) return;
+    const [tab, ...rest] = st.closedTabs;
+    const revived = { ...tab, id: generateId() };
+    const p = st.activePane;
+    if (p === "left") {
+      set({
+        leftTabs: [...st.leftTabs, revived],
+        leftActiveTabId: revived.id,
+        closedTabs: rest,
+      });
+    } else {
+      set({
+        rightTabs: [...st.rightTabs, revived],
+        rightActiveTabId: revived.id,
+        closedTabs: rest,
+      });
+    }
+    get().persistSession();
+  },
+
+  selectTab: (tabId, pane) => {
+    if (pane === "left") set({ leftActiveTabId: tabId, activePane: pane });
+    else set({ rightActiveTabId: tabId, activePane: pane });
+    get().persistSession();
+  },
+
+  reorderTabs: (pane, fromIndex, toIndex) => {
+    if (fromIndex === toIndex) return;
+    const st = get();
+    const tabs = [...(pane === "left" ? st.leftTabs : st.rightTabs)];
+    if (
+      fromIndex < 0 ||
+      fromIndex >= tabs.length ||
+      toIndex < 0 ||
+      toIndex >= tabs.length
+    ) {
+      return;
+    }
+    const [moved] = tabs.splice(fromIndex, 1);
+    tabs.splice(toIndex, 0, moved);
+    if (pane === "left") set({ leftTabs: tabs });
+    else set({ rightTabs: tabs });
+    get().persistSession();
+  },
+
+  navigate: (path, pane, pushHistory = true) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const normalized = normalizeWinPath(path);
+    const tabs = p === "left" ? st.leftTabs : st.rightTabs;
+    const activeId = p === "left" ? st.leftActiveTabId : st.rightActiveTabId;
+
+    const nextTabs = tabs.map((t) => {
+      if (t.id !== activeId) return t;
+      if (isSamePath(t.path, normalized)) return t;
+      const history = pushHistory
+        ? [...t.history.slice(0, t.historyIndex + 1), normalized]
+        : t.history;
+      const historyIndex = pushHistory ? history.length - 1 : t.historyIndex;
+      return {
+        ...t,
+        title: getDirTitle(normalized),
+        path: normalized,
+        history,
+        historyIndex,
+        scrollTop: 0,
+        selectedPaths: [],
+        filter: "",
+      };
+    });
+
+    if (p === "left") set({ leftTabs: nextTabs });
+    else set({ rightTabs: nextTabs });
+    get().persistSession();
+  },
+
+  goBack: (pane) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const tab = st.getActiveTab(p);
+    if (tab.historyIndex <= 0) return;
+    const target = tab.history[tab.historyIndex - 1];
+    const tabs = p === "left" ? st.leftTabs : st.rightTabs;
+    const nextTabs = tabs.map((t) =>
+      t.id === tab.id
+        ? {
+            ...t,
+            path: target,
+            title: getDirTitle(target),
+            historyIndex: t.historyIndex - 1,
+            selectedPaths: [],
+            filter: "",
+          }
+        : t
+    );
+    const lastChild = { ...st.lastVisitedChild, [target.toLowerCase()]: tab.path };
+    const keys = Object.keys(lastChild);
+    if (keys.length > 100) delete lastChild[keys[0]];
+    if (p === "left") set({ leftTabs: nextTabs, lastVisitedChild: lastChild });
+    else set({ rightTabs: nextTabs, lastVisitedChild: lastChild });
+    get().persistSession();
+  },
+
+  goForward: (pane) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const tab = st.getActiveTab(p);
+    if (tab.historyIndex >= tab.history.length - 1) return;
+    const target = tab.history[tab.historyIndex + 1];
+    const tabs = p === "left" ? st.leftTabs : st.rightTabs;
+    const nextTabs = tabs.map((t) =>
+      t.id === tab.id
+        ? {
+            ...t,
+            path: target,
+            title: getDirTitle(target),
+            historyIndex: t.historyIndex + 1,
+            selectedPaths: [],
+            filter: "",
+          }
+        : t
+    );
+    if (p === "left") set({ leftTabs: nextTabs });
+    else set({ rightTabs: nextTabs });
+    get().persistSession();
+  },
+
+  goUp: (pane) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const tab = st.getActiveTab(p);
+    const parent = getParentPath(tab.path);
+    if (!parent) return;
+    const nextLastChild = {
+      ...st.lastVisitedChild,
+      [parent.toLowerCase()]: tab.path,
+    };
+    const lcKeys = Object.keys(nextLastChild);
+    if (lcKeys.length > 100) delete nextLastChild[lcKeys[0]];
+    set({ lastVisitedChild: nextLastChild });
+    st.navigate(parent, p, true);
+  },
+
+  setSort: (field, pane) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const tabs = p === "left" ? st.leftTabs : st.rightTabs;
+    const activeId = p === "left" ? st.leftActiveTabId : st.rightActiveTabId;
+    const nextTabs = tabs.map((t) => {
+      if (t.id !== activeId) return t;
+      const sortOrder: "asc" | "desc" =
+        t.sortBy === field ? (t.sortOrder === "asc" ? "desc" : "asc") : "asc";
+      return { ...t, sortBy: field, sortOrder };
+    });
+    if (p === "left") set({ leftTabs: nextTabs });
+    else set({ rightTabs: nextTabs });
+    get().persistSession();
+  },
+
+  setFilter: (filter, pane) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const tabs = p === "left" ? st.leftTabs : st.rightTabs;
+    const activeId = p === "left" ? st.leftActiveTabId : st.rightActiveTabId;
+    const nextTabs = tabs.map((t) => (t.id === activeId ? { ...t, filter } : t));
+    if (p === "left") set({ leftTabs: nextTabs });
+    else set({ rightTabs: nextTabs });
+  },
+
+  setSelectedPaths: (paths, pane) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const tabs = p === "left" ? st.leftTabs : st.rightTabs;
+    const activeId = p === "left" ? st.leftActiveTabId : st.rightActiveTabId;
+    const nextTabs = tabs.map((t) => (t.id === activeId ? { ...t, selectedPaths: paths } : t));
+    if (p === "left") set({ leftTabs: nextTabs });
+    else set({ rightTabs: nextTabs });
+  },
+
+  setScrollTop: (top, pane) => {
+    const st = get();
+    const p = pane ?? st.activePane;
+    const tabs = p === "left" ? st.leftTabs : st.rightTabs;
+    const activeId = p === "left" ? st.leftActiveTabId : st.rightActiveTabId;
+    const nextTabs = tabs.map((t) => (t.id === activeId ? { ...t, scrollTop: top } : t));
+    if (p === "left") set({ leftTabs: nextTabs });
+    else set({ rightTabs: nextTabs });
+  },
+
+  toggleFavorite: (path) => {
+    const normalized = normalizeWinPath(path);
+    const favs = get().favorites;
+    const exists = favs.some((f) => isSamePath(f.path, normalized));
+    const next = exists
+      ? favs.filter((f) => !isSamePath(f.path, normalized))
+      : [...favs, { path: normalized, label: getDirTitle(normalized) }];
+    set({ favorites: next });
+    get().persistFavorites();
+    get().showToast(exists ? "已从收藏夹移除" : "已添加到收藏夹", "success");
+  },
+
+  pinFolder: (path, color, pinTopBar, pinInDir) => {
+    const normalized = normalizeWinPath(path);
+    const key = normalized.toLowerCase();
+    const existing = get().pinnedFolders[key];
+    const order = existing?.order ?? Object.keys(get().pinnedFolders).length;
+    set({
+      pinnedFolders: {
+        ...get().pinnedFolders,
+        [key]: {
+          path: normalized,
+          label: existing?.label ?? getDirTitle(normalized),
+          color,
+          pinTopBar: pinTopBar || existing?.pinTopBar || false,
+          pinInDir: pinInDir || existing?.pinInDir || false,
+          order,
+        },
+      },
+    });
+    get().persistPinned();
+    get().showToast("已固定并标记颜色", "success");
+  },
+
+  unpinFolder: (path, scope) => {
+    const key = normalizeWinPath(path).toLowerCase();
+    const map = { ...get().pinnedFolders };
+    const existing = map[key];
+    if (!existing) return;
+    if (scope === "all") {
+      delete map[key];
+    } else if (scope === "top") {
+      if (!existing.pinInDir) delete map[key];
+      else map[key] = { ...existing, pinTopBar: false };
+    } else if (scope === "dir") {
+      if (!existing.pinTopBar) delete map[key];
+      else map[key] = { ...existing, pinInDir: false };
+    }
+    set({ pinnedFolders: map });
+    get().persistPinned();
+    get().showToast("已取消固定", "info");
+  },
+
+  saveWorkspace: (name) => {
+    const st = get();
+    const ws: Workspace = {
+      id: generateId(),
+      name: name.trim() || `工作区 ${st.workspaces.length + 1}`,
+      splitEnabled: st.splitEnabled,
+      splitRatio: st.splitRatio,
+      leftTabs: st.leftTabs.map((t) => ({ ...t, filter: "", selectedPaths: [] })),
+      leftActiveTabId: st.leftActiveTabId,
+      rightTabs: st.rightTabs.map((t) => ({ ...t, filter: "", selectedPaths: [] })),
+      rightActiveTabId: st.rightActiveTabId,
+    };
+    set({ workspaces: [...st.workspaces, ws] });
+    get().persistWorkspaces();
+    get().showToast(`已保存工作区「${ws.name}」`, "success");
+  },
+
+  applyWorkspace: (ws) => {
+    set({
+      splitEnabled: ws.splitEnabled,
+      splitRatio: ws.splitRatio,
+      leftTabs: ws.leftTabs.length ? ws.leftTabs : [makeTab("C:\\")],
+      leftActiveTabId: ws.leftActiveTabId || ws.leftTabs[0]?.id,
+      rightTabs: ws.rightTabs.length ? ws.rightTabs : [makeTab("C:\\")],
+      rightActiveTabId: ws.rightActiveTabId || ws.rightTabs[0]?.id,
+    });
+    get().persistSession();
+    get().showToast(`已切换到工作区「${ws.name}」`, "success");
+  },
+
+  deleteWorkspace: (id) => {
+    set({ workspaces: get().workspaces.filter((w) => w.id !== id) });
+    get().persistWorkspaces();
+  },
+
+  updateSettings: (partial) => {
+    set({ settings: { ...get().settings, ...partial } });
+    get().persistSettings();
+  },
+
+  setClipboard: (clip) => set({ clipboard: clip }),
+  setDraggingPaths: (paths) => set({ draggingPaths: paths }),
+  setDragCursor: (cursor) => set({ dragCursor: cursor }),
+  setDragHoverTarget: (target) => set({ dragHoverTarget: target }),
+  endPointerDrag: () =>
+    set({ draggingPaths: [], dragCursor: null, dragHoverTarget: null }),
+
+  pushUndo: (item) =>
+    set((s) => ({ undoStack: [item, ...s.undoStack].slice(0, 30) })),
+
+  popUndo: () => {
+    const st = get();
+    if (st.undoStack.length === 0) return undefined;
+    const [head, ...rest] = st.undoStack;
+    set({ undoStack: rest });
+    return head;
+  },
+}));

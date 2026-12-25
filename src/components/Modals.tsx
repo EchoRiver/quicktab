@@ -1,0 +1,344 @@
+import React, { useEffect, useState } from "react";
+import { Trash2, X } from "lucide-react";
+import { useStore } from "../store";
+import { api } from "../api";
+
+interface ModalShellProps {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}
+
+const ModalShell: React.FC<ModalShellProps> = ({ title, onClose, children }) => (
+  <div
+    className="fixed inset-0 z-50 flex items-center justify-center p-4"
+    onClick={onClose}
+  >
+    <div
+      className="absolute inset-0"
+      style={{ background: "rgba(0,0,0,0.42)" }}
+    />
+    <div
+      className="relative z-10 w-full max-w-md rounded-xl"
+      style={{
+        background: "var(--tf-elevated)",
+        border: "1px solid var(--tf-border)",
+        boxShadow: "var(--tf-shadow)",
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div
+        className="flex items-center justify-between px-4 py-2.5 text-[13px] font-semibold rounded-t-xl"
+        style={{
+          background: "var(--tf-chrome)",
+          borderBottom: "1px solid var(--tf-border)",
+        }}
+      >
+        <span>{title}</span>
+        <button
+          onClick={onClose}
+          className="p-1 rounded hover:bg-[var(--tf-hover)] cursor-pointer"
+          style={{ color: "var(--tf-muted)" }}
+        >
+          <X size={14} />
+        </button>
+      </div>
+      <div className="p-4 text-[13px] rounded-b-xl">{children}</div>
+    </div>
+  </div>
+);
+
+export const WorkspacesModal: React.FC<{ onClose: () => void }> = ({
+  onClose,
+}) => {
+  const { workspaces, saveWorkspace, applyWorkspace, deleteWorkspace } =
+    useStore();
+  const [name, setName] = useState("");
+
+  return (
+    <ModalShell title="工作区管理" onClose={onClose}>
+      <div className="space-y-4">
+        <div className="flex gap-2">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="将当前 Tab 与分屏保存为新工作区..."
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && name.trim()) {
+                saveWorkspace(name);
+                setName("");
+              }
+            }}
+            className="flex-1 px-2.5 py-1.5 rounded-md outline-none"
+            style={{
+              background: "var(--tf-chrome)",
+              border: "1px solid var(--tf-border)",
+              color: "var(--tf-text)",
+            }}
+          />
+          <button
+            onClick={() => {
+              saveWorkspace(name || `工作区 ${workspaces.length + 1}`);
+              setName("");
+            }}
+            className="px-3 py-1.5 rounded-md font-semibold cursor-pointer"
+            style={{ background: "var(--tf-accent)", color: "#fff" }}
+          >
+            保存
+          </button>
+        </div>
+
+        <div className="space-y-1 max-h-60 overflow-y-auto">
+          {workspaces.length === 0 ? (
+            <div className="py-6 text-center" style={{ color: "var(--tf-muted)" }}>
+              还没有保存的工作区
+            </div>
+          ) : (
+            workspaces.map((ws) => (
+              <div
+                key={ws.id}
+                className="tf-ctx-item flex items-center justify-between px-3 py-2 rounded-md cursor-pointer"
+                onClick={() => {
+                  applyWorkspace(ws);
+                  onClose();
+                }}
+              >
+                <div>
+                  <div className="font-semibold">{ws.name}</div>
+                  <div style={{ color: "var(--tf-muted)" }}>
+                    {ws.leftTabs.length} 个标签页
+                    {ws.splitEnabled ? " · 左右分屏" : ""}
+                  </div>
+                </div>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteWorkspace(ws.id);
+                  }}
+                  className="p-1 rounded hover:bg-[var(--tf-hover)] cursor-pointer"
+                  style={{ color: "var(--tf-danger)" }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+export const SettingsModal: React.FC<{ onClose: () => void }> = ({
+  onClose,
+}) => {
+  const { settings, updateSettings, showToast } = useStore();
+  const [autostart, setAutostart] = useState(false);
+
+  useEffect(() => {
+    api.getAutostart().then(setAutostart).catch(() => setAutostart(false));
+  }, []);
+
+  const handleToggleAutostart = async (checked: boolean) => {
+    try {
+      const enabled = await api.setAutostart(checked, settings.startMinimized);
+      setAutostart(enabled);
+      showToast(enabled ? "已开启开机自启" : "已关闭开机自启", "success");
+    } catch (e) {
+      showToast(`设置开机自启失败：${String(e)}`, "error");
+    }
+  };
+
+  const handleToggleStartMinimized = async (checked: boolean) => {
+    updateSettings({ startMinimized: checked });
+    if (autostart) {
+      try {
+        await api.setAutostart(true, checked);
+      } catch (e) {
+        showToast(`更新启动参数失败：${String(e)}`, "error");
+      }
+    }
+  };
+
+  return (
+    <ModalShell title="设置" onClose={onClose}>
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">外观主题</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              冷灰分层 + 克制蓝
+            </div>
+          </div>
+          <select
+            value={settings.theme}
+            onChange={(e) =>
+              updateSettings({
+                theme: e.target.value as "system" | "dark" | "light",
+              })
+            }
+            className="px-2.5 py-1.5 rounded-md outline-none text-[13px]"
+            style={{
+              background: "var(--tf-chrome)",
+              border: "1px solid var(--tf-border)",
+              color: "var(--tf-text)",
+            }}
+          >
+            <option value="dark">深色模式</option>
+            <option value="light">浅色模式</option>
+            <option value="system">跟随系统</option>
+          </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">默认终端（Alt+T）</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              在当前目录快速启动
+            </div>
+          </div>
+          <select
+            value={settings.defaultShell}
+            onChange={(e) =>
+              updateSettings({
+                defaultShell: e.target.value as "cmd" | "powershell" | "wt",
+              })
+            }
+            className="px-2.5 py-1.5 rounded-md outline-none text-[13px]"
+            style={{
+              background: "var(--tf-chrome)",
+              border: "1px solid var(--tf-border)",
+              color: "var(--tf-text)",
+            }}
+          >
+            <option value="cmd">CMD (默认)</option>
+            <option value="powershell">PowerShell</option>
+            <option value="wt">Windows Terminal (wt)</option>
+          </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">显示隐藏文件</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              显示 Windows 隐藏与系统属性项
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.showHidden}
+            onChange={(e) => updateSettings({ showHidden: e.target.checked })}
+            className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">开机自启</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              登录 Windows 后自动运行（无需管理员权限）
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={autostart}
+            onChange={(e) => void handleToggleAutostart(e.target.checked)}
+            className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">启动时隐藏到托盘</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              启动后不弹出主窗口，按 Alt + E 秒唤出
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.startMinimized}
+            onChange={(e) => void handleToggleStartMinimized(e.target.checked)}
+            className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+          />
+        </div>
+
+        <div
+          className="pt-3 flex items-center justify-between gap-3"
+          style={{ borderTop: "1px solid var(--tf-border)" }}
+        >
+          <span className="text-xs" style={{ color: "var(--tf-muted)" }}>
+            Alt + E 唤出/隐藏 · Ctrl + M 最小化
+          </span>
+          <button
+            onClick={() => void api.quitApp()}
+            className="px-3 py-1.5 rounded-md cursor-pointer"
+            style={{
+              color: "var(--tf-danger)",
+              border: "1px solid var(--tf-danger)",
+            }}
+          >
+            彻底退出
+          </button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
+export const InputPromptModal: React.FC<{
+  title: string;
+  placeholder?: string;
+  defaultValue?: string;
+  onConfirm: (val: string) => void;
+  onClose: () => void;
+}> = ({ title, placeholder, defaultValue = "", onConfirm, onClose }) => {
+  const [val, setVal] = useState(defaultValue);
+
+  return (
+    <ModalShell title={title} onClose={onClose}>
+      <div className="space-y-3">
+        <input
+          autoFocus
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          placeholder={placeholder}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && val.trim()) {
+              onConfirm(val.trim());
+              onClose();
+            } else if (e.key === "Escape") {
+              onClose();
+            }
+          }}
+          className="w-full px-3 py-2 rounded-md outline-none"
+          style={{
+            background: "var(--tf-chrome)",
+            border: "1px solid var(--tf-border)",
+            color: "var(--tf-text)",
+          }}
+        />
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-md cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{ color: "var(--tf-muted)" }}
+          >
+            取消
+          </button>
+          <button
+            onClick={() => {
+              if (val.trim()) {
+                onConfirm(val.trim());
+                onClose();
+              }
+            }}
+            className="px-3 py-1.5 rounded-md font-semibold cursor-pointer"
+            style={{ background: "var(--tf-accent)", color: "#fff" }}
+          >
+            确定
+          </button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};

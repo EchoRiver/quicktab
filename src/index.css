@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+:root,
+.theme-dark {
+  --tf-chrome: #16181d;
+  --tf-surface: #1e2128;
+  --tf-elevated: #252932;
+  --tf-hover: rgba(255, 255, 255, 0.065);
+  --tf-selected: rgba(59, 130, 246, 0.24);
+  --tf-border: rgba(255, 255, 255, 0.085);
+  --tf-text: #eef0f5;
+  --tf-muted: #98a1b5;
+  --tf-accent: #3b82f6;
+  --tf-accent-soft: rgba(59, 130, 246, 0.18);
+  --tf-folder: #f59e0b;
+  --tf-danger: #ef4444;
+  --tf-success: #22c55e;
+  --tf-shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
+}
+
+.theme-light {
+  --tf-chrome: #f1f2f6;
+  --tf-surface: #ffffff;
+  --tf-elevated: #ffffff;
+  --tf-hover: rgba(15, 23, 42, 0.055);
+  --tf-selected: rgba(37, 99, 235, 0.13);
+  --tf-border: rgba(15, 23, 42, 0.09);
+  --tf-text: #111827;
+  --tf-muted: #64748b;
+  --tf-accent: #2563eb;
+  --tf-accent-soft: rgba(37, 99, 235, 0.11);
+  --tf-folder: #d97706;
+  --tf-danger: #dc2626;
+  --tf-success: #16a34a;
+  --tf-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  background: var(--tf-chrome);
+  color: var(--tf-text);
+  font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: auto;
+  overflow: hidden;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Minimal sleek scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 147, 167, 0.28);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(139, 147, 167, 0.45);
+}
+
+.tf-row:hover {
+  background: var(--tf-hover);
+}
+
+.tf-row.is-selected {
+  background: var(--tf-selected);
+}
+
+.tf-ctx-item:hover {
+  background: var(--tf-hover);
+}
