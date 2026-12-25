@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
+import { check } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 import { useStore } from "../store";
 import { api } from "../api";
 
@@ -134,10 +136,34 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
 }) => {
   const { settings, updateSettings, showToast } = useStore();
   const [autostart, setAutostart] = useState(false);
+  const [updateState, setUpdateState] = useState<
+    "idle" | "checking" | "downloading" | "latest"
+  >("idle");
 
   useEffect(() => {
     api.getAutostart().then(setAutostart).catch(() => setAutostart(false));
   }, []);
+
+  const handleCheckUpdate = async () => {
+    if (updateState === "checking" || updateState === "downloading") return;
+    setUpdateState("checking");
+    try {
+      const update = await check();
+      if (!update) {
+        setUpdateState("latest");
+        showToast("当前已是最新版本", "success");
+        return;
+      }
+      setUpdateState("downloading");
+      showToast(`发现新版本 v${update.version}，正在下载更新...`, "info");
+      await update.downloadAndInstall();
+      showToast("更新下载完成，即将重启...", "success");
+      await relaunch();
+    } catch (e) {
+      setUpdateState("idle");
+      showToast(`检查更新失败：${String(e)}`, "error");
+    }
+  };
 
   const handleToggleAutostart = async (checked: boolean) => {
     try {
@@ -260,6 +286,33 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
             onChange={(e) => void handleToggleStartMinimized(e.target.checked)}
             className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
           />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">软件更新</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              从 GitHub Releases 自动检测并覆盖升级
+            </div>
+          </div>
+          <button
+            onClick={() => void handleCheckUpdate()}
+            disabled={updateState === "checking" || updateState === "downloading"}
+            className="px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+            style={{
+              background: "var(--tf-chrome)",
+              border: "1px solid var(--tf-border)",
+              color: "var(--tf-text)",
+            }}
+          >
+            {updateState === "checking"
+              ? "检查中..."
+              : updateState === "downloading"
+                ? "下载安装中..."
+                : updateState === "latest"
+                  ? "已是最新"
+                  : "检查更新"}
+          </button>
         </div>
 
         <div

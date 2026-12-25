@@ -37,12 +37,15 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           tagName: v__VERSION__
           releaseName: QuickTab v__VERSION__
           releaseBody: |
             ## QuickTab v__VERSION__
 
-            下载下方 `.exe` 安装包即可直接安装使用。
+            下载下方 `.exe` 安装包即可直接安装使用；已安装旧版本可直接覆盖升级或在软件「设置 → 检查更新」中自动更新。
           releaseDraft: false
           prerelease: false
+          includeUpdaterJson: true

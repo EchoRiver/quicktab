@@ -180,6 +180,8 @@ pub fn run() {
     tauri::Builder::default()
         .manage(watcher::WatchState::default())
         .manage(fs_ops::TransferState::default())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, sc, event| {
