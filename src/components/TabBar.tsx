@@ -56,6 +56,68 @@ export const TabBar: React.FC<TabBarProps> = ({
   const [dragTabIndex, setDragTabIndex] = useState<number | null>(null);
   const [dropTabIndex, setDropTabIndex] = useState<number | null>(null);
   const [dropNewTab, setDropNewTab] = useState(false);
+  const suppressTabClickRef = useRef(false);
+  const tabDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      tabDragCleanupRef.current?.();
+    };
+  }, []);
+
+  const beginTabPointerDrag = (e: React.MouseEvent, startIdx: number) => {
+    if (e.button !== 0 || leftTabs.length <= 1) return;
+    if ((e.target as HTMLElement).closest("button")) return;
+    e.stopPropagation();
+    tabDragCleanupRef.current?.();
+
+    const startX = e.clientX;
+    let currentIdx = startIdx;
+    let started = false;
+
+    const cleanup = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
+      tabDragCleanupRef.current = null;
+    };
+
+    const onMove = (me: MouseEvent) => {
+      if (!started) {
+        if (Math.abs(me.clientX - startX) < 6) return;
+        started = true;
+        setDragTabIndex(currentIdx);
+      }
+      const el = document.elementFromPoint(me.clientX, me.clientY) as HTMLElement | null;
+      const tabEl = el?.closest("[data-tab-index]") as HTMLElement | null;
+      if (tabEl) {
+        const targetIdx = Number(tabEl.dataset.tabIndex);
+        if (!Number.isNaN(targetIdx) && targetIdx !== currentIdx) {
+          reorderTabs("left", currentIdx, targetIdx);
+          currentIdx = targetIdx;
+          setDragTabIndex(targetIdx);
+          setDropTabIndex(targetIdx);
+        }
+      }
+    };
+
+    const onUp = () => {
+      cleanup();
+      if (started) {
+        suppressTabClickRef.current = true;
+        window.setTimeout(() => {
+          suppressTabClickRef.current = false;
+        }, 80);
+      }
+      setDragTabIndex(null);
+      setDropTabIndex(null);
+    };
+
+    tabDragCleanupRef.current = cleanup;
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
+  };
   const [pinMenu, setPinMenu] = useState<{
     x: number;
     y: number;
@@ -374,19 +436,13 @@ export const TabBar: React.FC<TabBarProps> = ({
             return (
               <div
                 key={tab.id}
+                data-tab-index={idx}
                 data-drop-dir={tab.path}
-                draggable
-                onDragStart={(e) => {
-                  e.stopPropagation();
-                  setDragTabIndex(idx);
-                  e.dataTransfer.effectAllowed = "move";
-                  e.dataTransfer.setData("text/tab-index", String(idx));
+                onMouseDown={(e) => beginTabPointerDrag(e, idx)}
+                onClick={() => {
+                  if (suppressTabClickRef.current) return;
+                  selectTab(tab.id, "left");
                 }}
-                onDragEnd={() => {
-                  setDragTabIndex(null);
-                  setDropTabIndex(null);
-                }}
-                onClick={() => selectTab(tab.id, "left")}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -398,31 +454,6 @@ export const TabBar: React.FC<TabBarProps> = ({
                     e.preventDefault();
                     closeTab(tab.id, "left");
                   }
-                }}
-                onDragOver={(e) => {
-                  if (dragTabIndex !== null) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (dropTabIndex !== idx) setDropTabIndex(idx);
-                    return;
-                  }
-                  e.stopPropagation();
-                  setDropNewTab(false);
-                  handleTabDragOver(e, tab.id, "left");
-                }}
-                onDragLeave={() => {
-                  if (dragTabIndex === null) clearHoverTimer();
-                }}
-                onDrop={(e) => {
-                  if (dragTabIndex !== null) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    reorderTabs("left", dragTabIndex, idx);
-                    setDragTabIndex(null);
-                    setDropTabIndex(null);
-                    return;
-                  }
-                  handleTabDrop(e, tab.path);
                 }}
                 title={tab.path}
                 className="group flex items-center gap-2.5 pl-3.5 pr-2.5 py-1.5 rounded-[10px] text-[13.5px] font-normal cursor-pointer transition min-w-[104px] max-w-[220px] shrink-0 hover:bg-[var(--tf-hover)]"
