@@ -6,7 +6,7 @@
 
 ## 界面预览
 
-![QuickTab 主界面](docs/screenshot-main.png)
+![QuickTab 主界面](docs/preview.png)
 
 ## 核心特性
 

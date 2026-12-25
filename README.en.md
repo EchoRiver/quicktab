@@ -6,7 +6,7 @@ A lightweight, blazing-fast multi-tab file manager for Windows built with **Taur
 
 ## Preview
 
-![QuickTab Main Window](docs/screenshot-main.png)
+![QuickTab Main Window](docs/preview.png)
 
 ## Features
 
