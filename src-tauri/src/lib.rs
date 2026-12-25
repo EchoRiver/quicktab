@@ -184,6 +184,30 @@ pub fn run() {
     tauri::Builder::default()
         .manage(watcher::WatchState::default())
         .manage(fs_ops::TransferState::default())
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(win) = app.get_webview_window("main") {
+                let w = win.clone();
+                let _ = win.run_on_main_thread(move || {
+                    if let Ok(hwnd) = w.hwnd() {
+                        use windows::Win32::Foundation::HWND;
+                        use windows::Win32::UI::WindowsAndMessaging::{
+                            BringWindowToTop, IsIconic, SetForegroundWindow, ShowWindow,
+                            SW_RESTORE, SW_SHOW,
+                        };
+                        let h = HWND(hwnd.0 as *mut std::ffi::c_void);
+                        unsafe {
+                            let _ = ShowWindow(h, if IsIconic(h).as_bool() { SW_RESTORE } else { SW_SHOW });
+                            let _ = BringWindowToTop(h);
+                            let _ = SetForegroundWindow(h);
+                        }
+                    } else {
+                        let _ = w.show();
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
+                });
+            }
+        }))
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -203,14 +227,10 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 apply_rounded_region(&win);
 
+                // Only hide to tray when launched with --minimized (e.g. Windows autostart).
+                // Manual double-click should ALWAYS show the main window immediately.
                 let arg_minimized = std::env::args().any(|a| a == "--minimized");
-                let cfg_minimized = fs_ops::load_app_json("settings.json".to_string())
-                    .ok()
-                    .flatten()
-                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-                    .and_then(|v| v.get("startMinimized").and_then(|b| b.as_bool()))
-                    .unwrap_or(false);
-                if arg_minimized || cfg_minimized {
+                if arg_minimized {
                     let _ = win.hide();
                 }
             }

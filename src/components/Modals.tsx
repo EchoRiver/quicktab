@@ -275,9 +275,9 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
 
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-0.5">
-            <div className="font-semibold">启动时隐藏到托盘</div>
+            <div className="font-semibold">开机时隐藏到托盘</div>
             <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
-              启动后不弹出主窗口，按 Alt + E 秒唤出
+              仅开机自启时静默常驻托盘，手动双击照常打开窗口
             </div>
           </div>
           <input
