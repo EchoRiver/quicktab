@@ -434,9 +434,7 @@ export function App() {
 
   return (
     <div
-      className={`w-full h-full flex flex-col overflow-hidden relative ${
-        isMaximized ? "rounded-none border-0" : "rounded-[14px]"
-      }`}
+      className="w-full h-full flex flex-col overflow-hidden relative"
       style={{
         background: "var(--tf-chrome)",
         color: "var(--tf-text)",

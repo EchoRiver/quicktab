@@ -93,23 +93,27 @@ fn toggle_main_window(app: &AppHandle) {
 
 fn apply_rounded_region(window: &tauri::WebviewWindow) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsZoomed};
 
     let Ok(hwnd) = window.hwnd() else { return };
     let hwnd = HWND(hwnd.0 as *mut std::ffi::c_void);
 
     unsafe {
-        if IsZoomed(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
-            let _ = SetWindowRgn(hwnd, None, true);
-        } else if let Ok(size) = window.outer_size() {
-            let scale = window.scale_factor().unwrap_or(1.0);
-            let r = (14.0 * scale).round() as i32;
-            let rgn = CreateRoundRectRgn(0, 0, size.width as i32 + 1, size.height as i32 + 1, r * 2, r * 2);
-            if !rgn.is_invalid() && SetWindowRgn(hwnd, rgn, true) == 0 {
-                let _ = DeleteObject(rgn);
-            }
-        }
+        let pref = if IsZoomed(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            DWMWCP_DONOTROUND
+        } else {
+            DWMWCP_ROUND
+        };
+        // Native Windows 11 smooth anti-aliased rounded corners (silently ignored on Win10)
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &pref as *const _ as *const std::ffi::c_void,
+            std::mem::size_of_val(&pref) as u32,
+        );
     }
 }
 
