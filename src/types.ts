@@ -32,6 +32,7 @@ export interface TextPreview {
 }
 
 export interface OperationResult {
+  cancelled: boolean;
   succeeded: string[];
   skipped: string[];
   errors: string[];
@@ -44,6 +45,7 @@ export type SortField = "name" | "modified" | "size" | "type";
 export type SortOrder = "asc" | "desc";
 
 export interface TabState {
+  pinned?: boolean;
   id: string;
   title: string;
   path: string;
@@ -66,11 +68,15 @@ export interface PinnedFolder {
 }
 
 export interface FavoriteItem {
+  group?: string;
   path: string;
   label: string;
 }
 
 export interface Workspace {
+  activePane?: PaneId;
+  viewMode?: AppSettings["viewMode"];
+  updatedAt?: number;
   id: string;
   name: string;
   splitEnabled: boolean;
@@ -134,11 +140,9 @@ export interface TrashEntry {
   isDir: boolean;
 }
 
-export interface UndoItem {
-  kind: "rename" | "move";
-  from: string;
-  to: string;
-}
+export type UndoItem =
+  | { kind: "rename"; from: string; to: string }
+  | { kind: "move" | "batchRename"; entries: { from: string; to: string }[] };
 
 export const PIN_COLORS = [
   { name: "蓝", value: "#3B82F6" },

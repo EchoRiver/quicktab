@@ -3467,7 +3467,7 @@ dependencies = [
 
 [[package]]
 name = "tabfiler"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "dirs 5.0.1",
  "notify",
@@ -3479,6 +3479,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tempfile",
  "trash",
  "windows 0.58.0",
 ]

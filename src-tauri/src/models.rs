@@ -41,9 +41,10 @@ pub struct TextPreview {
     pub total_size: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct OperationResult {
+    pub cancelled: bool,
     pub succeeded: Vec<String>,
     pub skipped: Vec<String>,
     pub errors: Vec<String>,

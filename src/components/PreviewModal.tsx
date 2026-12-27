@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { Check, Copy, ExternalLink, X } from "lucide-react";
 import { api } from "../api";
 import type { FileEntry } from "../types";
@@ -41,23 +41,30 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
     };
   }, []);
 
+  const [allowedPath, setAllowedPath] = useState("");
   useEffect(() => {
+    let active = true;
     setError(null);
+    setAllowedPath("");
     setText("");
     setTruncated(false);
     setCopied(false);
     setViewMode(kind === "html" ? "source" : "rendered");
-    if (isTextBased) {
-      setLoading(true);
-      api
-        .readTextPreview(entry.path)
-        .then((res) => {
-          setText(res.content);
-          setTruncated(res.truncated);
-        })
-        .catch((e) => setError(String(e)))
-        .finally(() => setLoading(false));
+    setLoading(true);
+    async function load() {
+      if (isTextBased) {
+        const res = await api.readTextPreview(entry.path);
+        if (!active) return;
+        setText(res.content);
+        setTruncated(res.truncated);
+      } else if (kind !== "none") {
+        await invoke("allow_preview", { path: entry.path });
+        if (active) setAllowedPath(entry.path);
+      }
     }
+    void load().catch((e) => { if (active) setError(String(e)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [entry.path, kind, isTextBased]);
 
   const handleCopyAll = () => {
@@ -78,7 +85,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
           ? "表格"
           : "预览";
 
-  const assetUrl = convertFileSrc(entry.path);
+  const assetUrl = allowedPath === entry.path ? convertFileSrc(entry.path) : "";
 
   return (
     <div
@@ -182,7 +189,8 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
           className="flex-1 overflow-auto p-4 flex items-center justify-center min-h-[260px] rounded-b-xl"
           style={{ background: "var(--tf-surface)" }}
         >
-          {kind === "image" && (
+          {!isTextBased && error && <div role="alert">{error}</div>}
+          {assetUrl && kind === "image" && (
             <img
               src={assetUrl}
               alt={entry.name}
@@ -190,7 +198,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
             />
           )}
 
-          {kind === "video" && (
+          {assetUrl && kind === "video" && (
             <video
               src={assetUrl}
               controls
@@ -199,14 +207,14 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
             />
           )}
 
-          {kind === "audio" && (
+          {assetUrl && kind === "audio" && (
             <div className="w-full max-w-md space-y-3 text-center">
               <div className="text-sm font-semibold">{entry.name}</div>
               <audio src={assetUrl} controls className="w-full" />
             </div>
           )}
 
-          {kind === "pdf" && (
+          {assetUrl && kind === "pdf" && (
             <iframe
               src={assetUrl}
               title={entry.name}
@@ -256,7 +264,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
                     />
                   ) : kind === "html" ? (
                     <iframe
-                      srcDoc={text}
+                      srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">${text}`}
                       sandbox=""
                       title={entry.name}
                       className="w-full h-[68vh] rounded-lg bg-white"

@@ -79,3 +79,12 @@ npm run tauri build
 git tag v0.1.2
 git push origin v0.1.2
 ```
+
+## File management and recovery
+
+- Select multiple entries and press `F2` for a paginated rename preview with text replacement, prefixes, suffixes, date and numbering. Existing names are protected. Use `Ctrl + Z` to undo successful changes as a batch.
+- Right-click a main tab or use the pin on a right-pane tab to protect it from closing. Edit favorite labels and groups with the pencil button. Workspace snapshots support renaming, updating and restoring the active pane and view mode.
+- Open the checklist in the top bar to cancel transfers or inspect the latest 100 operations. History is in memory only. Each operation shows at most 100 errors.
+- `Ctrl + K` searches the current folder and descendants. When Everything is running you can switch to its full index. Both scopes show up to 25 results.
+- The grid caches up to 160 thumbnails in memory, with three concurrent requests. Images larger than 16 MiB use an icon. Full preview is still available.
+- Cross-volume moves stage data before committing it. Recursive copies stop at reparse points. Configuration recovery uses the previous valid version in a local `.json.bak` file.

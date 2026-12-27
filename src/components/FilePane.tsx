@@ -1,6 +1,7 @@
+import { BatchRename } from "./BatchRename";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { Thumbnail } from "./Thumbnail";
 import { listen } from "@tauri-apps/api/event";
 import {
   ArrowLeft,
@@ -22,6 +23,7 @@ import {
   Search,
   Terminal,
 } from "lucide-react";
+import { finishTransfer } from "../transfers";
 import { api } from "../api";
 import { useStore } from "../store";
 import type { FileEntry, GitStatusInfo, PaneId, SortField } from "../types";
@@ -38,6 +40,8 @@ import {
   toForwardSlash,
 } from "../utils";
 import { ContextMenu, type ContextMenuState } from "./ContextMenu";
+
+const byName = new Intl.Collator("zh-CN", { numeric: true });
 
 interface FilePaneProps {
   paneId: PaneId;
@@ -133,6 +137,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
   const [editingPath, setEditingPath] = useState(false);
   const [pathDraft, setPathDraft] = useState(tab.path);
 
+  const [renameItems, setRenameItems] = useState<FileEntry[]>([]);
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -257,29 +262,32 @@ export const FilePane: React.FC<FilePaneProps> = ({
     window.addEventListener("blur", onCancel);
   };
 
+  const requestId = useRef(0);
   const loadDir = useCallback(async () => {
+    const active = () => isSamePath(useStore.getState().getActiveTab(paneId)?.path || "", tab.path);
+    if (!active()) return;
+    const id = ++requestId.current;
+    const current = () => id === requestId.current && active();
     setLoading(true);
     setError(null);
     try {
       const list = await api.listDir(tab.path, settings.showHidden);
+      if (!current()) return;
       setEntries(list);
-      api.getDiskFree(tab.path).then(setDiskFree).catch(() => setDiskFree(null));
-      const reqPath = tab.path;
-      api
-        .getGitStatus(reqPath)
-        .then((info) => {
-          if (isSamePath(useStore.getState().getActiveTab(paneId)?.path || "", reqPath)) {
-            setGitInfo(info);
-          }
-        })
-        .catch(() => setGitInfo(null));
+      void api.getDiskFree(tab.path).catch(() => null).then((free) => {
+        if (current()) setDiskFree(free);
+      });
+      void api.getGitStatus(tab.path).catch(() => null).then((info) => {
+        if (current()) setGitInfo(info);
+      });
     } catch (e) {
+      if (!current()) return;
       setError(String(e));
       setEntries([]);
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, [tab.path, settings.showHidden]);
+  }, [tab.path, settings.showHidden, paneId]);
 
   useEffect(() => {
     setPathDraft(tab.path);
@@ -309,14 +317,10 @@ export const FilePane: React.FC<FilePaneProps> = ({
   }, [paneId, tab.path, loadDir]);
 
   // Sort & filter (with Chinese pinyin initials + pinned-in-dir folders always on top!)
-  const visibleEntries = useMemo(() => {
-    const q = tab.filter.trim();
-    const filtered = q
-      ? entries.filter((e) => matchesFilter(e.name, q))
-      : entries;
+  const sortedEntries = useMemo(() => {
 
     const dirMult = tab.sortOrder === "asc" ? 1 : -1;
-    return [...filtered].sort((a, b) => {
+    return [...entries].sort((a, b) => {
       // Directories first
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
       // Pinned-in-dir folders stay at very top
@@ -333,10 +337,27 @@ export const FilePane: React.FC<FilePaneProps> = ({
         case "type":
           return a.extension.localeCompare(b.extension) * dirMult || a.name.localeCompare(b.name) * dirMult;
         default:
-          return a.name.localeCompare(b.name, "zh-CN", { numeric: true }) * dirMult;
+          return byName.compare(a.name, b.name) * dirMult;
       }
     });
-  }, [entries, tab.filter, tab.sortBy, tab.sortOrder, pinnedFolders]);
+  }, [entries, tab.sortBy, tab.sortOrder, pinnedFolders]);
+
+  const query = tab.filter.trim();
+  const visibleEntries = useMemo(() => query
+    ? sortedEntries.filter((entry) => matchesFilter(entry.name, query))
+    : sortedEntries, [sortedEntries, query]);
+  const grid = settings.viewMode === "grid";
+  const [paneWidth, setPaneWidth] = useState(0);
+  React.useLayoutEffect(() => {
+    const el = scrollParentRef.current;
+    if (!el || !grid) return;
+    const measure = () => setPaneWidth(el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [grid]);
+  const columns = grid ? Math.max(1, Math.floor((paneWidth - 20) / 140)) : 1;
 
   // Highlight last visited child folder when returning via Back/Up
   useEffect(() => {
@@ -345,17 +366,19 @@ export const FilePane: React.FC<FilePaneProps> = ({
     const idx = visibleEntries.findIndex((e) => isSamePath(e.path, childPath));
     if (idx >= 0 && tab.selectedPaths.length === 0) {
       setSelectedPaths([visibleEntries[idx].path], paneId);
-      virtualizer.scrollToIndex(idx, { align: "center" });
+      virtualizer.scrollToIndex(Math.floor(idx / columns), { align: "center" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab.path, visibleEntries.length]);
 
   const virtualizer = useVirtualizer({
-    count: visibleEntries.length,
+    count: Math.ceil(visibleEntries.length / columns),
     getScrollElement: () => scrollParentRef.current,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 12,
+    estimateSize: () => grid ? 170 : ROW_HEIGHT,
+    overscan: grid ? 2 : 12,
   });
+
+  React.useLayoutEffect(() => { virtualizer.measure(); }, [grid, columns]);
 
   // Auto-select stem ONLY (without extension) when F2 rename starts
   useEffect(() => {
@@ -385,7 +408,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
   );
 
   const selectedEntries = useMemo(
-    () => visibleEntries.filter((e) => selectedSet.has(e.path)),
+    () => selectedSet.size ? visibleEntries.filter((e) => selectedSet.has(e.path)) : [],
     [visibleEntries, selectedSet]
   );
 
@@ -481,22 +504,10 @@ export const FilePane: React.FC<FilePaneProps> = ({
         isMove,
         "rename"
       );
-      if (isMove) {
-        res.succeeded.forEach((src, i) => {
-          if (res.createdPaths[i]) {
-            pushUndo({ kind: "move", from: src, to: res.createdPaths[i] });
-          }
-        });
+      finishTransfer(res, isMove ? "移动" : "复制");
+      if (isMove && res.succeeded.length === sources.length) {
         setClipboard(null);
         void api.clearClipboardFiles().catch(() => {});
-      }
-      if (res.errors.length > 0) {
-        showToast(`操作出错: ${res.errors[0]}`, "error");
-      } else if (res.succeeded.length > 0) {
-        showToast(
-          `${isMove ? "已移动" : "已复制"} ${res.succeeded.length} 项`,
-          "success"
-        );
       }
       await loadDir();
     } catch (e) {
@@ -559,9 +570,9 @@ export const FilePane: React.FC<FilePaneProps> = ({
             onConfirm: async (name) => {
               try {
                 const newDir = await api.createDir(tab.path, name);
-                await api.copyOrMoveEntries(batchPaths, newDir, true, "rename");
+                const result = await api.copyOrMoveWithProgress(generateId(), batchPaths, newDir, true);
+                finishTransfer(result, "移动");
                 await loadDir();
-                showToast(`已将 ${batchPaths.length} 项移入「${name}」`, "success");
               } catch (e) {
                 showToast(String(e), "error");
               }
@@ -570,7 +581,8 @@ export const FilePane: React.FC<FilePaneProps> = ({
         }
         break;
       case "rename":
-        if (target) startRename(target);
+        if (batchPaths.length > 1 && selectedEntries.length > 1) setRenameItems(selectedEntries);
+        else if (target) startRename(target);
         break;
       case "delete":
         await handleDelete(batchPaths, false);
@@ -698,13 +710,16 @@ export const FilePane: React.FC<FilePaneProps> = ({
   // Expose pane-specific commands via keyboard listener when focused
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isFocused) return;
+      if (e.defaultPrevented || !isFocused || document.querySelector('[aria-modal="true"]')) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
       if (e.key === "F5") {
         e.preventDefault();
         void loadDir();
+      } else if (e.key === "F2" && selectedEntries.length > 1) {
+        e.preventDefault();
+        setRenameItems(selectedEntries);
       } else if (e.key === "F2" && selectedEntries.length === 1) {
         e.preventDefault();
         startRename(selectedEntries[0]);
@@ -731,13 +746,11 @@ export const FilePane: React.FC<FilePaneProps> = ({
             : -1;
         const nextIdx =
           e.key === "ArrowDown"
-            ? Math.min(visibleEntries.length - 1, curIdx + 1)
-            : Math.max(0, curIdx <= 0 ? 0 : curIdx - 1);
+            ? Math.min(visibleEntries.length - 1, curIdx < 0 ? 0 : curIdx + columns)
+            : Math.max(0, curIdx <= 0 ? 0 : curIdx - columns);
         setSelectedPaths([visibleEntries[nextIdx].path], paneId);
         setAnchorIndex(nextIdx);
-        if (settings.viewMode === "list") {
-          virtualizer.scrollToIndex(nextIdx, { align: "auto" });
-        }
+        virtualizer.scrollToIndex(Math.floor(nextIdx / columns), { align: "auto" });
       } else if (e.key === "Enter" && selectedEntries.length === 1) {
         e.preventDefault();
         void handleOpenEntry(selectedEntries[0]);
@@ -916,7 +929,11 @@ export const FilePane: React.FC<FilePaneProps> = ({
                 }}
               >
                 <span className="truncate max-w-[120px]">{t.title}</span>
-                {rightTabs.length > 1 && (
+                <button title={t.pinned ? "取消固定" : "固定标签"}
+                  onClick={(e) => { e.stopPropagation(); useStore.getState().toggleTabPin(t.id, "right"); }}>
+                  <Pin size={12} color={t.pinned ? "var(--tf-accent)" : "var(--tf-muted)"} fill={t.pinned ? "currentColor" : "none"} />
+                </button>
+                {!t.pinned && rightTabs.length > 1 && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1223,12 +1240,14 @@ export const FilePane: React.FC<FilePaneProps> = ({
         ) : settings.viewMode === "grid" ? (
           <div
             data-blank="1"
-            className="grid gap-3 p-4"
-            style={{
-              gridTemplateColumns: "repeat(auto-fill, minmax(128px, 1fr))",
-            }}
+            className="relative"
+            style={{ height: virtualizer.getTotalSize() }}
           >
-            {visibleEntries.map((entry, idx) => {
+            {virtualizer.getVirtualItems().map((row) => (
+              <div key={row.key} data-blank="1" className="absolute top-0 inset-x-4 grid gap-3 pt-2"
+                style={{ transform: `translateY(${row.start}px)`, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+              {visibleEntries.slice(row.index * columns, (row.index + 1) * columns).map((entry, offset) => {
+              const idx = row.index * columns + offset;
               const isSelected = selectedSet.has(entry.path);
               const isCut = cutSet.has(entry.path);
               const pinInfo = entry.isDir
@@ -1267,23 +1286,18 @@ export const FilePane: React.FC<FilePaneProps> = ({
                     void handleOpenEntry(entry);
                   }}
                   onContextMenu={(e) => void handleRowContextMenu(e, entry)}
-                  className={`tf-row ${isSelected ? "is-selected" : ""} flex flex-col items-center gap-2 p-2.5 rounded-xl cursor-pointer transition`}
+                  className={`tf-row ${isSelected ? "is-selected" : ""} flex flex-col min-w-0 items-center gap-2 p-2.5 rounded-xl cursor-pointer transition`}
                   style={{
                     opacity: isCut ? 0.42 : entry.isHidden ? 0.65 : 1,
                     outline: isDropTarget ? "1.5px solid var(--tf-accent)" : "none",
                   }}
                 >
                   <div
-                    className="relative w-full aspect-square rounded-lg flex items-center justify-center overflow-hidden"
+                    className="relative w-full h-[112px] rounded-lg flex items-center justify-center overflow-hidden"
                     style={{ background: "var(--tf-chrome)" }}
                   >
                     {isImage ? (
-                      <img
-                        src={convertFileSrc(entry.path)}
-                        alt={entry.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                      />
+                      <Thumbnail entry={entry} />
                     ) : entry.isDir ? (
                       <Folder
                         size={46}
@@ -1309,12 +1323,21 @@ export const FilePane: React.FC<FilePaneProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="w-full text-center text-[13px] truncate">
-                    {entry.name}
-                  </div>
+                  {renamingPath === entry.path ? (
+                    <input ref={renameInputRef} className="w-full text-center text-[13px] border rounded"
+                      value={renameDraft} onChange={(e) => setRenameDraft(e.target.value)}
+                      onClick={(e) => e.stopPropagation()} onBlur={() => void commitRename()}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Enter") void commitRename();
+                        if (e.key === "Escape") setRenamingPath(null);
+                      }} />
+                  ) : <div className="w-full text-center text-[13px] truncate" title={entry.name}>{entry.name}</div>}
                 </div>
               );
-            })}
+              })}
+              </div>
+            ))}
           </div>
         ) : (
           <div
@@ -1467,6 +1490,9 @@ export const FilePane: React.FC<FilePaneProps> = ({
           {diskFree !== null && <span>剩余 {formatBytes(diskFree)}</span>}
         </div>
       </div>
+
+      {renameItems.length > 0 && <BatchRename items={renameItems} all={entries}
+        close={() => setRenameItems([])} refresh={() => { setSelectedPaths([], paneId); void loadDir(); }} />}
 
       {/* Minimalist instant context menu */}
       {ctxMenu && (

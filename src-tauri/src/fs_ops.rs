@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 use tauri::{AppHandle, Emitter, State};
 
 #[derive(Default)]
@@ -45,8 +45,16 @@ fn app_data_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn validate_entry_name(name: &str) -> Result<(), String> {
+pub(crate) fn validate_entry_name(name: &str) -> Result<(), String> {
     let trimmed = name.trim();
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || ["COM", "LPT"].iter().any(|prefix| stem.strip_prefix(prefix).is_some_and(|n| {
+            n.chars().count() == 1 && "123456789¹²³".contains(n)
+        }));
+    if reserved || name.ends_with(['.', ' ']) || name.encode_utf16().count() > 255 || name.chars().any(|c| c.is_control()) {
+        return Err(format!("Windows 不支持该名称：{name}"));
+    }
     if trimmed.is_empty() {
         return Err("名称不能为空".to_string());
     }
@@ -60,46 +68,13 @@ fn validate_entry_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn unique_dest_path(dest_dir: &Path, name: &str) -> PathBuf {
-    let candidate = dest_dir.join(name);
-    if !candidate.exists() {
-        return candidate;
-    }
-    let p = Path::new(name);
-    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
-    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
-    for i in 1..10000 {
-        let new_name = if ext.is_empty() {
-            format!("{stem} ({i})")
-        } else {
-            format!("{stem} ({i}).{ext}")
-        };
-        let next = dest_dir.join(new_name);
-        if !next.exists() {
-            return next;
-        }
-    }
-    candidate
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    fs::create_dir_all(dst).map_err(|e| format!("创建目录失败 {}: {e}", dst.display()))?;
-    let entries = fs::read_dir(src).map_err(|e| format!("读取目录失败 {}: {e}", src.display()))?;
-    for entry in entries.flatten() {
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        if src_path.is_dir() {
-            copy_dir_recursive(&src_path, &dst_path)?;
-        } else {
-            fs::copy(&src_path, &dst_path)
-                .map_err(|e| format!("复制文件失败 {}: {e}", src_path.display()))?;
-        }
-    }
-    Ok(())
-}
-
 #[tauri::command]
-pub fn list_dir(path: String, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
+pub async fn list_dir(path: String, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || read_entries(path, show_hidden))
+        .await.map_err(|e| e.to_string())?
+}
+
+fn read_entries(path: String, show_hidden: bool) -> Result<Vec<FileEntry>, String> {
     let dir_path = PathBuf::from(&path);
     if !dir_path.exists() {
         return Err(format!("路径不存在: {path}"));
@@ -376,7 +351,7 @@ pub fn create_file(parent: String, name: String) -> Result<String, String> {
     if target.exists() {
         return Err("同名文件或文件夹已存在".to_string());
     }
-    fs::File::create(&target).map_err(|e| format!("新建文件失败: {e}"))?;
+    fs::File::create_new(&target).map_err(|e| format!("新建文件失败: {e}"))?;
     Ok(target.to_string_lossy().to_string())
 }
 
@@ -398,18 +373,13 @@ pub fn rename_entry(path: String, new_name: String) -> Result<String, String> {
     {
         return Err("目标名称已存在".to_string());
     }
-    fs::rename(src, &dst).map_err(|e| format!("重命名失败: {e}"))?;
+    crate::transfer::rename(src, &dst, false).map_err(|e| format!("重命名失败: {e}"))?;
     Ok(dst.to_string_lossy().to_string())
 }
 
 #[tauri::command]
 pub fn delete_entries(paths: Vec<String>, permanent: bool) -> Result<OperationResult, String> {
-    let mut res = OperationResult {
-        succeeded: Vec::new(),
-        skipped: Vec::new(),
-        errors: Vec::new(),
-        created_paths: Vec::new(),
-    };
+    let mut res = OperationResult::default();
     if permanent {
         for p in paths {
             let path = Path::new(&p);
@@ -441,177 +411,7 @@ pub fn copy_or_move_entries(
     is_move: bool,
     conflict: ConflictPolicy,
 ) -> Result<OperationResult, String> {
-    let dst_root = Path::new(&dest_dir);
-    if !dst_root.is_dir() {
-        return Err("目标目录不存在".to_string());
-    }
-    let mut res = OperationResult {
-        succeeded: Vec::new(),
-        skipped: Vec::new(),
-        errors: Vec::new(),
-        created_paths: Vec::new(),
-    };
-
-    for s in sources {
-        let src = Path::new(&s);
-        if !src.exists() {
-            res.errors.push(format!("源路径不存在: {s}"));
-            continue;
-        }
-        let file_name = match src.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n,
-            None => {
-                res.errors.push(format!("无效文件名: {s}"));
-                continue;
-            }
-        };
-
-        // Prevent moving/copying a directory into itself
-        if src.is_dir() && dst_root.starts_with(src) {
-            res.errors
-                .push(format!("无法将文件夹移入或复制到自身子目录: {file_name}"));
-            continue;
-        }
-
-        let mut target = dst_root.join(file_name);
-        if target == src && is_move {
-            res.skipped.push(s);
-            continue;
-        }
-
-        if target.exists() {
-            match conflict {
-                ConflictPolicy::Skip => {
-                    res.skipped.push(s);
-                    continue;
-                }
-                ConflictPolicy::Rename => {
-                    target = unique_dest_path(dst_root, file_name);
-                }
-                ConflictPolicy::Overwrite => {
-                    if target == src {
-                        target = unique_dest_path(dst_root, file_name);
-                    } else if target.is_dir() {
-                        let _ = fs::remove_dir_all(&target);
-                    } else {
-                        let _ = fs::remove_file(&target);
-                    }
-                }
-            }
-        }
-
-        let op_res = if is_move {
-            match fs::rename(src, &target) {
-                Ok(_) => Ok(()),
-                Err(_) => {
-                    // Cross-drive move fallback: copy then remove
-                    let copy_res = if src.is_dir() {
-                        copy_dir_recursive(src, &target)
-                    } else {
-                        fs::copy(src, &target)
-                            .map(|_| ())
-                            .map_err(|e| format!("复制失败: {e}"))
-                    };
-                    match copy_res {
-                        Ok(_) => {
-                            if src.is_dir() {
-                                fs::remove_dir_all(src).map_err(|e| format!("清理源目录失败: {e}"))
-                            } else {
-                                fs::remove_file(src).map_err(|e| format!("清理源文件失败: {e}"))
-                            }
-                        }
-                        Err(e) => Err(e),
-                    }
-                }
-            }
-        } else if src.is_dir() {
-            copy_dir_recursive(src, &target)
-        } else {
-            fs::copy(src, &target)
-                .map(|_| ())
-                .map_err(|e| format!("复制失败: {e}"))
-        };
-
-        match op_res {
-            Ok(_) => {
-                res.succeeded.push(s);
-                res.created_paths.push(target.to_string_lossy().to_string());
-            }
-            Err(e) => res.errors.push(format!("{file_name}: {e}")),
-        }
-    }
-
-    Ok(res)
-}
-
-fn dir_total_size(path: &Path) -> u64 {
-    if path.is_file() {
-        return fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    }
-    let mut total = 0u64;
-    if let Ok(rd) = fs::read_dir(path) {
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                total += dir_total_size(&p);
-            } else {
-                total += e.metadata().map(|m| m.len()).unwrap_or(0);
-            }
-        }
-    }
-    total
-}
-
-fn copy_file_stream(
-    src: &Path,
-    dst: &Path,
-    cancel: &AtomicBool,
-    on_chunk: &mut dyn FnMut(u64),
-) -> Result<(), String> {
-    let mut reader = fs::File::open(src).map_err(|e| format!("打开源文件失败: {e}"))?;
-    let mut writer = fs::File::create(dst).map_err(|e| format!("创建目标文件失败: {e}"))?;
-    let mut buf = vec![0u8; 1024 * 1024]; // 1MB chunks
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            drop(writer);
-            let _ = fs::remove_file(dst);
-            return Err("已取消".to_string());
-        }
-        let n = reader.read(&mut buf).map_err(|e| format!("读取失败: {e}"))?;
-        if n == 0 {
-            break;
-        }
-        writer
-            .write_all(&buf[..n])
-            .map_err(|e| format!("写入失败: {e}"))?;
-        on_chunk(n as u64);
-    }
-    Ok(())
-}
-
-fn copy_dir_stream(
-    src: &Path,
-    dst: &Path,
-    cancel: &AtomicBool,
-    on_file: &mut dyn FnMut(&str),
-    on_chunk: &mut dyn FnMut(u64),
-) -> Result<(), String> {
-    fs::create_dir_all(dst).map_err(|e| format!("创建目录失败 {}: {e}", dst.display()))?;
-    let rd = fs::read_dir(src).map_err(|e| format!("读取目录失败 {}: {e}", src.display()))?;
-    for entry in rd.flatten() {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("已取消".to_string());
-        }
-        let sp = entry.path();
-        let dp = dst.join(entry.file_name());
-        if sp.is_dir() {
-            copy_dir_stream(&sp, &dp, cancel, on_file, on_chunk)?;
-        } else {
-            on_file(&entry.file_name().to_string_lossy());
-            copy_file_stream(&sp, &dp, cancel, on_chunk)?;
-        }
-    }
-    Ok(())
+    crate::transfer::run(sources, dest_dir, is_move, conflict, &AtomicBool::new(false), |_| {})
 }
 
 #[tauri::command]
@@ -638,155 +438,18 @@ pub async fn copy_or_move_with_progress(
         map.insert(job_id.clone(), cancel_flag.clone());
     }
 
-    let app_clone = app.clone();
-    let job_clone = job_id.clone();
-
+    let id = job_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let dst_root = Path::new(&dest_dir);
-        if !dst_root.is_dir() {
-            return Err("目标目录不存在".to_string());
-        }
-
-        let total_count = sources.len();
-        let total_bytes: u64 = sources.iter().map(|s| dir_total_size(Path::new(s))).sum();
-        let mut transferred_bytes = 0u64;
-        let mut done_count = 0usize;
-        let mut last_emit = Instant::now() - std::time::Duration::from_secs(1);
-
-        let mut res = OperationResult {
-            succeeded: Vec::new(),
-            skipped: Vec::new(),
-            errors: Vec::new(),
-            created_paths: Vec::new(),
-        };
-
-        let emit = |app_ref: &AppHandle, file: &str, bytes: u64, done: usize, finished: bool, cancelled: bool| {
-            let _ = app_ref.emit(
-                "transfer-progress",
-                TransferProgress {
-                    job_id: job_clone.clone(),
-                    current_file: file.to_string(),
-                    transferred_bytes: bytes,
-                    total_bytes,
-                    done_count: done,
-                    total_count,
-                    is_move,
-                    finished,
-                    cancelled,
-                },
-            );
-        };
-
-        for s in sources {
-            if cancel_flag.load(Ordering::Relaxed) {
-                emit(&app_clone, "已取消", transferred_bytes, done_count, true, true);
-                break;
-            }
-            let src = Path::new(&s);
-            if !src.exists() {
-                res.errors.push(format!("源路径不存在: {s}"));
-                done_count += 1;
-                continue;
-            }
-            let file_name = match src.file_name().and_then(|n| n.to_str()) {
-                Some(n) => n.to_string(),
-                None => {
-                    res.errors.push(format!("无效文件名: {s}"));
-                    done_count += 1;
-                    continue;
-                }
-            };
-            if src.is_dir() && dst_root.starts_with(src) {
-                res.errors.push(format!("无法将文件夹移入或复制到自身子目录: {file_name}"));
-                done_count += 1;
-                continue;
-            }
-
-            let mut target = dst_root.join(&file_name);
-            if target == src && is_move {
-                res.skipped.push(s);
-                done_count += 1;
-                continue;
-            }
-            if target.exists() {
-                match conflict {
-                    ConflictPolicy::Skip => {
-                        res.skipped.push(s);
-                        done_count += 1;
-                        continue;
-                    }
-                    ConflictPolicy::Rename => target = unique_dest_path(dst_root, &file_name),
-                    ConflictPolicy::Overwrite => {
-                        if target == src {
-                            target = unique_dest_path(dst_root, &file_name);
-                        } else if target.is_dir() {
-                            let _ = fs::remove_dir_all(&target);
-                        } else {
-                            let _ = fs::remove_file(&target);
-                        }
-                    }
-                }
-            }
-
-            emit(&app_clone, &file_name, transferred_bytes, done_count, false, false);
-
-            let op_res = if is_move && fs::rename(src, &target).is_ok() {
-                transferred_bytes += dir_total_size(&target);
-                Ok(())
-            } else {
-                let cur_name = std::cell::RefCell::new(file_name.clone());
-                let mut on_chunk = |delta: u64| {
-                    transferred_bytes += delta;
-                    if last_emit.elapsed() >= std::time::Duration::from_millis(80) {
-                        last_emit = Instant::now();
-                        emit(&app_clone, &cur_name.borrow(), transferred_bytes, done_count, false, false);
-                    }
-                };
-                let copy_res = if src.is_dir() {
-                    let mut on_file = |fname: &str| {
-                        *cur_name.borrow_mut() = fname.to_string();
-                    };
-                    copy_dir_stream(src, &target, &cancel_flag, &mut on_file, &mut on_chunk)
-                } else {
-                    copy_file_stream(src, &target, &cancel_flag, &mut on_chunk)
-                };
-                if is_move && copy_res.is_ok() {
-                    if src.is_dir() {
-                        fs::remove_dir_all(src).map_err(|e| format!("清理源目录失败: {e}"))
-                    } else {
-                        fs::remove_file(src).map_err(|e| format!("清理源文件失败: {e}"))
-                    }
-                } else {
-                    copy_res
-                }
-            };
-
-            done_count += 1;
-            match op_res {
-                Ok(_) => {
-                    res.succeeded.push(s);
-                    res.created_paths.push(target.to_string_lossy().to_string());
-                }
-                Err(e) => {
-                    if e != "已取消" {
-                        res.errors.push(format!("{file_name}: {e}"));
-                    }
-                }
-            }
-        }
-
-        let cancelled = cancel_flag.load(Ordering::Relaxed);
-        emit(&app_clone, "", transferred_bytes, done_count, true, cancelled);
-        Ok(res)
-    })
-    .await
-    .map_err(|e| format!("后台任务异常: {e}"))?;
+        crate::transfer::run(sources, dest_dir, is_move, conflict, &cancel_flag, |mut progress| {
+            progress.job_id = id.clone();
+            let _ = app.emit("transfer-progress", progress);
+        })
+    }).await;
 
     if let Ok(mut map) = state.cancels.lock() {
         map.remove(&job_id);
     }
-
-    result
+    result.map_err(|e| format!("后台任务异常: {e}"))?
 }
 
 #[tauri::command]
@@ -805,31 +468,55 @@ pub fn read_text_preview(path: String, max_bytes: Option<usize>) -> Result<TextP
     })
 }
 
+fn config_path(name: &str) -> Result<PathBuf, String> {
+    match name {
+        "session.json" | "favorites.json" | "pinned_folders.json" | "workspaces.json"
+        | "settings.json" => Ok(app_data_dir()?.join(name)),
+        _ => Err("不支持的配置文件名".to_string()),
+    }
+}
+
+fn valid_config(path: &Path, data: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else { return false };
+    match path.file_stem().and_then(|s| s.to_str()) {
+        Some("favorites" | "workspaces") => value.is_array(),
+        _ => value.is_object(),
+    }
+}
+
+fn read_config(path: &Path) -> Option<String> {
+    [path.to_owned(), path.with_extension("json.bak")].into_iter().find_map(|file| {
+        fs::read_to_string(file).ok().filter(|s| valid_config(path, s))
+    })
+}
+
+fn atomic_write(path: &Path, data: &str) -> std::io::Result<()> {
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    tmp.write_all(data.as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+fn write_config(path: &Path, data: &str) -> Result<(), String> {
+    if !valid_config(path, data) { return Err("配置格式无效".into()); }
+    if let Ok(old) = fs::read_to_string(path) {
+        if valid_config(path, &old) {
+            atomic_write(&path.with_extension("json.bak"), &old)
+                .map_err(|e| format!("备份配置失败: {e}"))?;
+        }
+    }
+    atomic_write(path, data).map_err(|e| format!("保存配置失败: {e}"))
+}
+
 #[tauri::command]
 pub fn load_app_json(name: String) -> Result<Option<String>, String> {
-    let safe_name = match name.as_str() {
-        "session.json" | "favorites.json" | "pinned_folders.json" | "workspaces.json"
-        | "settings.json" => name,
-        _ => return Err("不支持的配置文件名".to_string()),
-    };
-    let path = app_data_dir()?.join(safe_name);
-    if !path.exists() {
-        return Ok(None);
-    }
-    let data = fs::read_to_string(&path).map_err(|e| format!("读取配置失败: {e}"))?;
-    Ok(Some(data))
+    Ok(read_config(&config_path(&name)?))
 }
 
 #[tauri::command]
 pub fn save_app_json(name: String, content: String) -> Result<(), String> {
-    let safe_name = match name.as_str() {
-        "session.json" | "favorites.json" | "pinned_folders.json" | "workspaces.json"
-        | "settings.json" => name,
-        _ => return Err("不支持的配置文件名".to_string()),
-    };
-    let path = app_data_dir()?.join(safe_name);
-    fs::write(&path, content).map_err(|e| format!("保存配置失败: {e}"))?;
-    Ok(())
+    write_config(&config_path(&name)?, &content)
 }
 
 #[tauri::command]
@@ -838,7 +525,17 @@ pub fn path_exists(path: String) -> bool {
 }
 
 #[tauri::command]
-pub fn search_files(root: String, query: String, max_results: Option<usize>) -> Vec<SearchResultItem> {
+pub async fn search_files(root: String, query: String, max_results: Option<usize>) -> Result<Vec<SearchResultItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if root.is_empty() {
+            return crate::everything::query_everything_ipc("", &query, max_results.unwrap_or(25))
+                .ok_or_else(|| "全盘搜索需要运行 Everything，请检查后重试".to_string());
+        }
+        Ok(search_directory(root, query, max_results))
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn search_directory(root: String, query: String, max_results: Option<usize>) -> Vec<SearchResultItem> {
     let limit = max_results.unwrap_or(100);
     let q = query.trim().to_lowercase();
     if q.is_empty() {
@@ -855,7 +552,13 @@ pub fn search_files(root: String, query: String, max_results: Option<usize>) -> 
         return items;
     }
 
-    // 3. Fallback: simple BFS directory walk (skip heavy build/dependency folders)
+    walk_directory(root, query, max_results)
+}
+
+fn walk_directory(root: String, query: String, max_results: Option<usize>) -> Vec<SearchResultItem> {
+    let limit = max_results.unwrap_or(100);
+    let q = query.trim().to_lowercase();
+    // Fallback: simple BFS directory walk (skip heavy build/dependency folders)
     let mut results = Vec::new();
     let mut queue = std::collections::VecDeque::new();
     queue.push_back((PathBuf::from(root), 0usize));
@@ -920,6 +623,38 @@ mod tests {
     }
 
     #[test]
+    fn config_recovers_previous_version_and_rejects_invalid_writes() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("favorites.json");
+        write_config(&path, "[]").unwrap();
+        write_config(&path, "[{}]").unwrap();
+        assert!(write_config(&path, "{}").is_err());
+        assert_eq!(read_config(&path).as_deref(), Some("[{}]"));
+        fs::write(&path, "[").unwrap();
+        assert_eq!(read_config(&path).as_deref(), Some("[]"));
+        write_config(&path, "[1]").unwrap();
+        assert_eq!(fs::read_to_string(path.with_extension("json.bak")).unwrap(), "[]");
+    }
+
+    #[test]
+    #[ignore = "creates 10,000 temporary files for a local performance check"]
+    fn large_directory_benchmark() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().display().to_string();
+        for i in 1..=10_000 {
+            fs::File::create_new(temp.path().join(format!("素材-{i}.jpg"))).unwrap();
+            if i == 500 || i == 10_000 {
+                let start = std::time::Instant::now();
+                let entries = read_entries(path.clone(), false).unwrap();
+                let scan = start.elapsed();
+                assert_eq!(entries.len(), i);
+                let json = serde_json::to_vec(&entries).unwrap();
+                println!("{i} entries: scan {scan:?}, scan + JSON {:?}, {} bytes", start.elapsed(), json.len());
+            }
+        }
+    }
+
+    #[test]
     fn test_list_drives_and_known_folders() {
         let drives = list_drives();
         assert!(!drives.is_empty(), "expected at least one Windows drive");
@@ -945,7 +680,7 @@ mod tests {
         assert_eq!(preview.total_size, 16);
 
         // List dir
-        let entries = list_dir(root_str.clone(), false).unwrap();
+        let entries = read_entries(root_str.clone(), false).unwrap();
         assert_eq!(entries.len(), 2);
 
         // Rename file
@@ -987,7 +722,7 @@ mod tests {
         assert_eq!(bad_mv.errors.len(), 1);
 
         // Search files
-        let hits = search_files(root_str.clone(), "world".to_string(), Some(10));
+        let hits = walk_directory(root_str.clone(), "world".to_string(), Some(10));
         assert!(!hits.is_empty());
 
         // Cleanup permanent delete

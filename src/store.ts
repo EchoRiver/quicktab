@@ -85,11 +85,14 @@ interface AppStore {
   setSelectedPaths: (paths: string[], pane?: PaneId) => void;
   setScrollTop: (top: number, pane?: PaneId) => void;
 
+  toggleTabPin: (id: string, pane: PaneId) => void;
+  editFavorite: (path: string, label: string, group: string) => void;
+  renameWorkspace: (id: string, name: string) => void;
   toggleFavorite: (path: string) => void;
   pinFolder: (path: string, color: string, pinTopBar: boolean, pinInDir: boolean) => void;
   unpinFolder: (path: string, scope: "top" | "dir" | "all") => void;
 
-  saveWorkspace: (name: string) => void;
+  saveWorkspace: (name: string, replaceId?: string) => void;
   applyWorkspace: (ws: Workspace) => void;
   deleteWorkspace: (id: string) => void;
 
@@ -288,6 +291,7 @@ export const useStore = create<AppStore>((set, get) => ({
     const idx = tabs.findIndex((t) => t.id === tabId);
     if (idx === -1) return;
     const closed = tabs[idx];
+    if (closed.pinned) return get().showToast("请先取消固定标签");
     const nextTabs = tabs.filter((t) => t.id !== tabId);
     const activeId = pane === "left" ? st.leftActiveTabId : st.rightActiveTabId;
     const nextActiveId =
@@ -316,8 +320,8 @@ export const useStore = create<AppStore>((set, get) => ({
     const tabs = pane === "left" ? st.leftTabs : st.rightTabs;
     const idx = tabs.findIndex((t) => t.id === tabId);
     if (idx <= 0) return;
-    const removed = tabs.slice(0, idx);
-    const nextTabs = tabs.slice(idx);
+    const removed = tabs.slice(0, idx).filter(t => !t.pinned);
+    const nextTabs = tabs.filter((t, i) => i >= idx || t.pinned);
     const activeId = pane === "left" ? st.leftActiveTabId : st.rightActiveTabId;
     const nextActiveId = nextTabs.some((t) => t.id === activeId) ? activeId : tabId;
     if (pane === "left") {
@@ -341,8 +345,8 @@ export const useStore = create<AppStore>((set, get) => ({
     const tabs = pane === "left" ? st.leftTabs : st.rightTabs;
     const idx = tabs.findIndex((t) => t.id === tabId);
     if (idx === -1 || idx >= tabs.length - 1) return;
-    const removed = tabs.slice(idx + 1);
-    const nextTabs = tabs.slice(0, idx + 1);
+    const removed = tabs.slice(idx + 1).filter(t => !t.pinned);
+    const nextTabs = tabs.filter((t, i) => i <= idx || t.pinned);
     const activeId = pane === "left" ? st.leftActiveTabId : st.rightActiveTabId;
     const nextActiveId = nextTabs.some((t) => t.id === activeId) ? activeId : tabId;
     if (pane === "left") {
@@ -367,16 +371,17 @@ export const useStore = create<AppStore>((set, get) => ({
     if (tabs.length <= 1) return;
     const keep = tabs.find((t) => t.id === tabId);
     if (!keep) return;
-    const removed = tabs.filter((t) => t.id !== tabId);
+    const removed = tabs.filter((t) => t.id !== tabId && !t.pinned);
+    const kept = tabs.filter(t => t.id === tabId || t.pinned);
     if (pane === "left") {
       set({
-        leftTabs: [keep],
+        leftTabs: kept,
         leftActiveTabId: keep.id,
         closedTabs: [...removed.reverse(), ...st.closedTabs].slice(0, 20),
       });
     } else {
       set({
-        rightTabs: [keep],
+        rightTabs: kept,
         rightActiveTabId: keep.id,
         closedTabs: [...removed.reverse(), ...st.closedTabs].slice(0, 20),
       });
@@ -575,6 +580,24 @@ export const useStore = create<AppStore>((set, get) => ({
     else set({ rightTabs: nextTabs });
   },
 
+  toggleTabPin: (id, pane) => {
+    const toggle = (t: TabState) => t.id === id ? { ...t, pinned: !t.pinned } : t;
+    set(pane === "left" ? { leftTabs: get().leftTabs.map(toggle) } : { rightTabs: get().rightTabs.map(toggle) });
+    get().persistSession();
+  },
+
+  editFavorite: (path, label, group) => {
+    set({ favorites: get().favorites.map(f => f.path === path
+      ? { ...f, label: label.trim() || getDirTitle(path), group: group.trim() } : f) });
+    get().persistFavorites();
+  },
+
+  renameWorkspace: (id, name) => {
+    if (!name.trim()) return;
+    set({ workspaces: get().workspaces.map(w => w.id === id ? { ...w, name: name.trim() } : w) });
+    get().persistWorkspaces();
+  },
+
   toggleFavorite: (path) => {
     const normalized = normalizeWinPath(path);
     const favs = get().favorites;
@@ -628,10 +651,13 @@ export const useStore = create<AppStore>((set, get) => ({
     get().showToast("已取消固定", "info");
   },
 
-  saveWorkspace: (name) => {
+  saveWorkspace: (name, replaceId) => {
     const st = get();
     const ws: Workspace = {
-      id: generateId(),
+      id: replaceId ?? generateId(),
+      updatedAt: Date.now(),
+      activePane: st.activePane,
+      viewMode: st.settings.viewMode,
       name: name.trim() || `工作区 ${st.workspaces.length + 1}`,
       splitEnabled: st.splitEnabled,
       splitRatio: st.splitRatio,
@@ -640,13 +666,14 @@ export const useStore = create<AppStore>((set, get) => ({
       rightTabs: st.rightTabs.map((t) => ({ ...t, filter: "", selectedPaths: [] })),
       rightActiveTabId: st.rightActiveTabId,
     };
-    set({ workspaces: [...st.workspaces, ws] });
+    set({ workspaces: replaceId ? st.workspaces.map(w => w.id === replaceId ? ws : w) : [...st.workspaces, ws] });
     get().persistWorkspaces();
     get().showToast(`已保存工作区「${ws.name}」`, "success");
   },
 
   applyWorkspace: (ws) => {
     set({
+      activePane: ws.splitEnabled ? ws.activePane ?? "left" : "left",
       splitEnabled: ws.splitEnabled,
       splitRatio: ws.splitRatio,
       leftTabs: ws.leftTabs.length ? ws.leftTabs : [makeTab("C:\\")],
@@ -655,6 +682,7 @@ export const useStore = create<AppStore>((set, get) => ({
       rightActiveTabId: ws.rightActiveTabId || ws.rightTabs[0]?.id,
     });
     get().persistSession();
+    if (ws.viewMode) get().updateSettings({ viewMode: ws.viewMode });
     get().showToast(`已切换到工作区「${ws.name}」`, "success");
   },
 

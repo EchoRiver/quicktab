@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>QuickTab · 10k mock</title>
+<div id="root"></div>
+<script type="module">
+import {mockIPC, mockWindows, mockConvertFileSrc} from "@tauri-apps/api/mocks";
+mockWindows("main");
+mockConvertFileSrc("windows");
+const root = "C:\\Sample";
+const entries = Array.from({length:10000}, (_,i) => {
+  const name = "素材-" + (i+1) + ".txt";
+  return {name,path:root+"\\"+name,isDir:false,size:1024,modifiedMs:1,extension:"txt"};
+});
+mockIPC((cmd,p) => {
+  switch (cmd) {
+    case "get_known_folders": return {desktop:root};
+    case "list_drives": return [];
+    case "list_dir": return entries.slice();
+    case "get_disk_free": return 123456789;
+    case "load_app_json":
+      if (p.name === "settings.json") return JSON.stringify({theme:"light",viewMode:"grid"});
+      if (p.name === "favorites.json") return JSON.stringify([{label:"设计",group:"素材库",path:root}]);
+      return null;
+    case "batch_rename": {
+      const originals = [], created = [];
+      for (const change of p.changes) {
+        const file = entries.find(e=>e.path === change.path);
+        originals.push(file.path);
+        file.name = change.newName;
+        file.path = root + "\\" + file.name;
+        created.push(file.path);
+      }
+      return {succeeded:originals,createdPaths:created,skipped:[],errors:[],cancelled:false};
+    }
+    case "get_git_status":return null;
+    default:return false;
+  }
+}, {shouldMockEvents:true});
+await import("/src/main.tsx");
+</script></html>

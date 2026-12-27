@@ -1,8 +1,9 @@
 use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
 #[derive(Default)]
@@ -24,7 +25,10 @@ pub fn watch_dir(
     pane_id: String,
     path: String,
 ) -> Result<(), String> {
-    let mut map = state.watchers.lock().map_err(|_| "监听器锁失败".to_string())?;
+    let mut map = state
+        .watchers
+        .lock()
+        .map_err(|_| "监听器锁失败".to_string())?;
     map.remove(&pane_id);
 
     let dir_path = Path::new(&path);
@@ -32,38 +36,37 @@ pub fn watch_dir(
         return Ok(());
     }
 
-    let last_emit = Mutex::new(Instant::now() - Duration::from_secs(1));
-    let pane_id_clone = pane_id.clone();
-    let path_clone = path.clone();
-
+    // One bounded queue per visible pane. Dropping the watcher disconnects its worker.
+    let (tx, rx) = sync_channel(1);
+    let payload = DirChangedPayload {
+        pane_id: pane_id.clone(),
+        path: path.clone(),
+    };
+    std::thread::Builder::new()
+        .name("directory-refresh".into())
+        .spawn(move || {
+            while rx.recv().is_ok() {
+                let start = std::time::Instant::now();
+                loop {
+                    match rx.recv_timeout(Duration::from_millis(180)) {
+                        Ok(()) if start.elapsed() < Duration::from_secs(1) => continue,
+                        Err(RecvTimeoutError::Disconnected) => return,
+                        _ => break,
+                    }
+                }
+                let _ = app.emit("dir-changed", payload.clone());
+            }
+        })
+        .map_err(|e| e.to_string())?;
     let mut watcher = RecommendedWatcher::new(
         move |res: Result<Event, notify::Error>| {
+            use notify::EventKind;
             if let Ok(event) = res {
-                use notify::EventKind;
-                let relevant = matches!(
+                if matches!(
                     event.kind,
                     EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(_)
-                );
-                if relevant {
-                    let should_emit = if let Ok(mut last) = last_emit.lock() {
-                        if last.elapsed() >= Duration::from_millis(180) {
-                            *last = Instant::now();
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    };
-                    if should_emit {
-                        let _ = app.emit(
-                            "dir-changed",
-                            DirChangedPayload {
-                                pane_id: pane_id_clone.clone(),
-                                path: path_clone.clone(),
-                            },
-                        );
-                    }
+                ) {
+                    let _ = tx.try_send(());
                 }
             }
         },
@@ -81,7 +84,10 @@ pub fn watch_dir(
 
 #[tauri::command]
 pub fn unwatch_dir(state: State<'_, WatchState>, pane_id: String) -> Result<(), String> {
-    let mut map = state.watchers.lock().map_err(|_| "监听器锁失败".to_string())?;
+    let mut map = state
+        .watchers
+        .lock()
+        .map_err(|_| "监听器锁失败".to_string())?;
     map.remove(&pane_id);
     Ok(())
 }

@@ -1,3 +1,4 @@
+import { record } from "./activity";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   ClipboardFiles,
@@ -33,16 +34,19 @@ export const api = {
   openInVscode: (path: string) => invoke<void>("open_in_vscode", { path }),
 
   createDir: (parent: string, name: string) =>
-    invoke<string>("create_dir", { parent, name }),
+    record("新建文件夹", parent + " / " + name, invoke<string>("create_dir", { parent, name })),
 
   createFile: (parent: string, name: string) =>
-    invoke<string>("create_file", { parent, name }),
+    record("新建文件", parent + " / " + name, invoke<string>("create_file", { parent, name })),
+
+  batchRename: (changes: { path: string; newName: string }[]) =>
+    record("批量重命名", changes[0]?.path ?? "", invoke<OperationResult>("batch_rename", { changes })),
 
   renameEntry: (path: string, newName: string) =>
-    invoke<string>("rename_entry", { path, newName }),
+    record("重命名", path + " → " + newName, invoke<string>("rename_entry", { path, newName })),
 
   deleteEntries: (paths: string[], permanent: boolean) =>
-    invoke<OperationResult>("delete_entries", { paths, permanent }),
+    record(permanent ? "永久删除" : "移入回收站", paths[0], invoke<OperationResult>("delete_entries", { paths, permanent })),
 
   copyOrMoveEntries: (
     sources: string[],
@@ -50,12 +54,12 @@ export const api = {
     isMove: boolean,
     conflict: ConflictPolicy = "rename"
   ) =>
-    invoke<OperationResult>("copy_or_move_entries", {
+    record(isMove ? "移动" : "复制", destDir, invoke<OperationResult>("copy_or_move_entries", {
       sources,
       destDir,
       isMove,
       conflict,
-    }),
+    })),
 
   copyOrMoveWithProgress: (
     jobId: string,
@@ -64,13 +68,16 @@ export const api = {
     isMove: boolean,
     conflict: ConflictPolicy = "rename"
   ) =>
-    invoke<OperationResult>("copy_or_move_with_progress", {
+    record(isMove ? "移动" : "复制", destDir, invoke<OperationResult>("copy_or_move_with_progress", {
       jobId,
       sources,
       destDir,
       isMove,
       conflict,
-    }),
+    })),
+
+  restoreMove: (current: string, original: string) =>
+    record("撤销移动", original, invoke<void>("restore_move", { current, original })),
 
   cancelTransfer: (jobId: string) =>
     invoke<void>("cancel_transfer", { jobId }),
@@ -117,11 +124,11 @@ export const api = {
 
   listTrash: () => invoke<TrashEntry[]>("list_trash"),
 
-  restoreTrash: (ids: string[]) => invoke<number>("restore_trash", { ids }),
+  restoreTrash: (ids: string[]) => record("还原", "回收站", invoke<number>("restore_trash", { ids })),
 
-  purgeTrash: (ids: string[]) => invoke<number>("purge_trash", { ids }),
+  purgeTrash: (ids: string[]) => record("永久删除", "回收站", invoke<number>("purge_trash", { ids })),
 
-  emptyTrash: () => invoke<number>("empty_trash"),
+  emptyTrash: () => record("清空", "回收站", invoke<number>("empty_trash")),
 
   getAutostart: () => invoke<boolean>("get_autostart"),
 

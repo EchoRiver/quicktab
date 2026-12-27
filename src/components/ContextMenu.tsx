@@ -153,7 +153,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             onClick={() => act("rename")}
           >
             <span className="flex items-center gap-2">
-              <Pencil size={13} /> 重命名
+              <Pencil size={13} /> {selectedCount > 1 ? "批量重命名" : "重命名"}
             </span>
             <span style={{ color: "var(--tf-muted)" }}>F2</span>
           </button>

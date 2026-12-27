@@ -1,8 +1,10 @@
 mod everything;
 mod fs_ops;
+mod file_tools;
 mod git_ops;
 mod models;
 mod trash_ops;
+mod transfer;
 mod watcher;
 mod win_shell;
 
@@ -280,6 +282,9 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            file_tools::batch_rename,
+            file_tools::allow_preview,
+            file_tools::thumbnail_source,
             fs_ops::list_dir,
             fs_ops::list_drives,
             fs_ops::get_known_folders,
@@ -293,6 +298,7 @@ pub fn run() {
             fs_ops::rename_entry,
             fs_ops::delete_entries,
             fs_ops::copy_or_move_entries,
+            transfer::restore_move,
             fs_ops::copy_or_move_with_progress,
             fs_ops::cancel_transfer,
             fs_ops::read_text_preview,

@@ -88,3 +88,23 @@ body,
 .tf-ctx-item:hover {
   background: var(--tf-hover);
 }
+
+.tf-field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 6px 9px;
+  border: 1px solid var(--tf-border);
+  border-radius: 7px;
+  background: var(--tf-chrome);
+  color: var(--tf-text);
+}
+.tf-primary {
+  padding: 6px 14px;
+  background: var(--tf-accent);
+  color: white;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.tf-primary:disabled { opacity: .45; cursor: default; }

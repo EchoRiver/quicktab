@@ -1,3 +1,4 @@
+import { Tasks } from "./components/Tasks";
 import React, { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -15,9 +16,12 @@ import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { useStore } from "./store";
 import type { DriveInfo, FileEntry, KnownFolders, TransferProgress } from "./types";
-import { formatBytes, generateId, getParentPath } from "./utils";
+import { formatBytes, generateId } from "./utils";
+
+import { finishTransfer } from "./transfers";
 
 export function App() {
+  const undoing = useRef(false);
   const {
     hydrated,
     activePane,
@@ -51,6 +55,7 @@ export function App() {
   } | null>(null);
   const [showPalette, setShowPalette] = useState(false);
   const [showWorkspaces, setShowWorkspaces] = useState(false);
+  const [showTasks, setShowTasks] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showRecycleBin, setShowRecycleBin] = useState(false);
   const [promptModal, setPromptModal] = useState<{
@@ -66,7 +71,7 @@ export function App() {
   const [refreshTick, setRefreshTick] = useState(0);
   const [isMaximized, setIsMaximized] = useState(false);
   const [externalDragging, setExternalDragging] = useState(false);
-  const [transfer, setTransfer] = useState<TransferProgress | null>(null);
+  const [transfers, setTransfers] = useState<Record<string, TransferProgress>>({});
 
   // Track maximized state to toggle rounded corners cleanly
   useEffect(() => {
@@ -93,11 +98,12 @@ export function App() {
     let unlisten: (() => void) | undefined;
     listen<TransferProgress>("transfer-progress", (ev) => {
       const p = ev.payload;
-      if (p.finished) {
-        setTransfer(null);
-      } else {
-        setTransfer(p);
-      }
+      setTransfers((current) => {
+        const next = { ...current };
+        if (p.finished) delete next[p.jobId];
+        else next[p.jobId] = p;
+        return next;
+      });
     }).then((fn) => {
       if (cancelled) fn();
       else unlisten = fn;
@@ -137,10 +143,7 @@ export function App() {
                 false,
                 "rename"
               );
-              if (res.errors.length > 0) showToast(res.errors[0], "error");
-              else if (res.succeeded.length > 0) {
-                showToast(`已导入 ${res.succeeded.length} 项`, "success");
-              }
+              finishTransfer(res, "导入");
               setRefreshTick((t) => t + 1);
             } catch (e) {
               showToast(String(e), "error");
@@ -187,6 +190,7 @@ export function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = async (e: KeyboardEvent) => {
+      if (document.querySelector('[aria-modal="true"]')) return;
       const tag = (e.target as HTMLElement)?.tagName;
       const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
@@ -302,25 +306,45 @@ export function App() {
       }
 
       if (e.ctrlKey && !inInput && e.key.toLowerCase() === "z") {
+        if (undoing.current) return;
         const last = popUndo();
         if (!last) return;
         e.preventDefault();
         try {
+          undoing.current = true;
           if (last.kind === "rename") {
             const name = last.from.split(/[\\/]/).pop() || "";
             await api.renameEntry(last.to, name);
             showToast("已撤销重命名", "success");
-          } else if (last.kind === "move") {
-            const parent = getParentPath(last.from);
-            if (parent) {
-              await api.copyOrMoveEntries([last.to], parent, true, "rename");
-              showToast("已撤销移动", "success");
+          } else {
+            const failed: typeof last.entries = [];
+            let firstError = "";
+            for (const entry of last.entries) {
+              try {
+                if (last.kind === "batchRename") {
+                  await api.renameEntry(entry.to, entry.from.split(/[\\/]/).pop()!);
+                } else {
+                  await api.restoreMove(entry.to, entry.from);
+                }
+              } catch (error) {
+                failed.push(entry);
+                firstError ||= String(error);
+              }
+            }
+            const count = last.entries.length - failed.length;
+            if (failed.length) {
+              pushUndo({ kind: last.kind, entries: failed });
+              showToast(`已还原 ${count} 项，失败 ${failed.length} 项，可重试（${firstError}）`, "error");
+            } else {
+              showToast(`已撤销${last.kind === "move" ? "移动" : "重命名"} ${count} 项`, "success");
             }
           }
           setRefreshTick((t) => t + 1);
         } catch (err) {
           pushUndo(last);
           showToast(`撤销失败: ${err}`, "error");
+        } finally {
+          undoing.current = false;
         }
         return;
       }
@@ -369,21 +393,7 @@ export function App() {
         !isCopy,
         "rename"
       );
-      if (!isCopy) {
-        res.succeeded.forEach((src, i) => {
-          if (res.createdPaths[i]) {
-            pushUndo({ kind: "move", from: src, to: res.createdPaths[i] });
-          }
-        });
-      }
-      if (res.errors.length > 0) {
-        showToast(res.errors[0], "error");
-      } else if (res.succeeded.length > 0) {
-        showToast(
-          `${isCopy ? "已复制" : "已移动"} ${res.succeeded.length} 项`,
-          "success"
-        );
-      }
+      finishTransfer(res, isCopy ? "复制" : "移动");
       setRefreshTick((t) => t + 1);
     } catch (e) {
       showToast(String(e), "error");
@@ -454,7 +464,9 @@ export function App() {
           <div onMouseDown={startResize("SouthEast")} className="fixed bottom-0 right-0 w-3 h-3 z-50 cursor-se-resize" />
         </>
       )}
+      {showTasks && <Tasks jobs={Object.values(transfers)} close={() => setShowTasks(false)} />}
       <TabBar
+        onOpenTasks={() => setShowTasks(true)}
         onOpenWorkspaces={() => setShowWorkspaces(true)}
         onOpenSettings={() => setShowSettings(true)}
         onDropFilesToDir={(dest, isCopy) => void handleDropFilesToDir(dest, isCopy)}
@@ -532,58 +544,62 @@ export function App() {
         </div>
       )}
 
-      {/* Large file transfer progress card */}
-      {transfer && (
-        <div
-          className="fixed bottom-12 right-4 z-50 w-80 rounded-xl p-3.5 text-[13px] space-y-2"
-          style={{
-            background: "var(--tf-elevated)",
-            border: "1px solid var(--tf-border)",
-            boxShadow: "var(--tf-shadow)",
-          }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold truncate">
-              {transfer.isMove ? "正在移动" : "正在复制"}（{transfer.doneCount}/{transfer.totalCount}）
-            </span>
-            <button
-              onClick={() => void api.cancelTransfer(transfer.jobId)}
-              className="px-2 py-0.5 rounded cursor-pointer hover:bg-[var(--tf-hover)]"
-              style={{ color: "var(--tf-danger)" }}
-            >
-              取消
-            </button>
-          </div>
-          <div className="truncate" style={{ color: "var(--tf-muted)" }}>
-            {transfer.currentFile}
-          </div>
-          <div
-            className="h-1.5 rounded-full overflow-hidden"
-            style={{ background: "var(--tf-border)" }}
-          >
+      {Object.keys(transfers).length > 0 && (
+        <aside aria-label="文件传输" className="fixed bottom-12 right-4 z-50 w-80 max-h-[60vh] overflow-y-auto space-y-2">
+          {Object.values(transfers).map((transfer) => (
             <div
-              className="h-full rounded-full transition-all"
+              key={transfer.jobId}
+              className="rounded-xl p-3.5 text-[13px] space-y-2"
               style={{
-                width: `${
-                  transfer.totalBytes > 0
-                    ? Math.min(100, Math.round((transfer.transferredBytes / transfer.totalBytes) * 100))
-                    : 15
-                }%`,
-                background: "var(--tf-accent)",
+                background: "var(--tf-elevated)",
+                border: "1px solid var(--tf-border)",
+                boxShadow: "var(--tf-shadow)",
               }}
-            />
-          </div>
-          <div className="flex justify-between tabular" style={{ color: "var(--tf-muted)" }}>
-            <span>
-              {formatBytes(transfer.transferredBytes)} / {formatBytes(transfer.totalBytes)}
-            </span>
-            <span>
-              {transfer.totalBytes > 0
-                ? `${Math.min(100, Math.round((transfer.transferredBytes / transfer.totalBytes) * 100))}%`
-                : "..."}
-            </span>
-          </div>
-        </div>
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold truncate">
+                  {transfer.isMove ? "正在移动" : "正在复制"}（{transfer.doneCount}/{transfer.totalCount}）
+                </span>
+                <button
+                  onClick={() => void api.cancelTransfer(transfer.jobId)}
+                  className="px-2 py-0.5 rounded cursor-pointer hover:bg-[var(--tf-hover)]"
+                  style={{ color: "var(--tf-danger)" }}
+                >
+                  取消
+                </button>
+              </div>
+              <div className="truncate" style={{ color: "var(--tf-muted)" }}>
+                {transfer.currentFile}
+              </div>
+              <div
+                className="h-1.5 rounded-full overflow-hidden"
+                style={{ background: "var(--tf-border)" }}
+              >
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${
+                      transfer.totalBytes > 0
+                        ? Math.min(100, Math.round((transfer.transferredBytes / transfer.totalBytes) * 100))
+                        : 0
+                    }%`,
+                    background: "var(--tf-accent)",
+                  }}
+                />
+              </div>
+              <div className="flex justify-between tabular" style={{ color: "var(--tf-muted)" }}>
+                <span>
+                  {transfer.totalBytes ? `当前文件 ${formatBytes(transfer.transferredBytes)} / ${formatBytes(transfer.totalBytes)}` : "正在处理…"}
+                </span>
+                <span>
+                  {transfer.totalBytes > 0
+                    ? `${Math.min(100, Math.round((transfer.transferredBytes / transfer.totalBytes) * 100))}%`
+                    : "..."}
+                </span>
+              </div>
+            </div>
+          ))}
+        </aside>
       )}
 
       {/* Toast */}

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import React, { useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { check } from "@tauri-apps/plugin-updater";
@@ -11,9 +12,17 @@ interface ModalShellProps {
   children: React.ReactNode;
 }
 
-const ModalShell: React.FC<ModalShellProps> = ({ title, onClose, children }) => (
+export const ModalShell: React.FC<ModalShellProps> = ({ title, onClose, children }) => {
+  React.useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); onClose(); }
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [onClose]);
+  return createPortal(
   <div
-    className="fixed inset-0 z-50 flex items-center justify-center p-4"
+    role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[80] flex items-center justify-center p-4"
     onClick={onClose}
   >
     <div
@@ -45,10 +54,10 @@ const ModalShell: React.FC<ModalShellProps> = ({ title, onClose, children }) => 
           <X size={14} />
         </button>
       </div>
-      <div className="p-4 text-[13px] rounded-b-xl">{children}</div>
+      <div className="p-4 text-[13px] rounded-b-xl max-h-[78vh] overflow-auto">{children}</div>
     </div>
-  </div>
-);
+  </div>, document.body);
+};
 
 export const WorkspacesModal: React.FC<{ onClose: () => void }> = ({
   onClose,
@@ -56,6 +65,8 @@ export const WorkspacesModal: React.FC<{ onClose: () => void }> = ({
   const { workspaces, saveWorkspace, applyWorkspace, deleteWorkspace } =
     useStore();
   const [name, setName] = useState("");
+  const [editing, setEditing] = useState("");
+  const [draft, setDraft] = useState("");
 
   return (
     <ModalShell title="工作区管理" onClose={onClose}>
@@ -105,17 +116,36 @@ export const WorkspacesModal: React.FC<{ onClose: () => void }> = ({
                   onClose();
                 }}
               >
-                <div>
-                  <div className="font-semibold">{ws.name}</div>
+                <div className="flex-1 min-w-0">
+                  {editing === ws.id ? (
+                    <form className="flex gap-2" onClick={e => e.stopPropagation()} onSubmit={e => {
+                      e.preventDefault();
+                      useStore.getState().renameWorkspace(ws.id, draft);
+                      setEditing("");
+                    }}>
+                      <input className="min-w-0 w-full border rounded px-1" value={draft} autoFocus
+                        onChange={e => setDraft(e.target.value)} />
+                      <button className="shrink-0">确定</button>
+                    </form>
+                  ) : <div className="font-semibold truncate" title={ws.name}>{ws.name}</div>}
                   <div style={{ color: "var(--tf-muted)" }}>
-                    {ws.leftTabs.length} 个标签页
+                    {ws.leftTabs.length + (ws.splitEnabled ? ws.rightTabs.length : 0)} 个标签页{ws.viewMode === "grid" ? " · 网格" : ""}
                     {ws.splitEnabled ? " · 左右分屏" : ""}
                   </div>
                 </div>
+                <button className="px-2" onClick={e => {
+                  e.stopPropagation();
+                  setEditing(editing === ws.id ? "" : ws.id);
+                  setDraft(ws.name);
+                }}>{editing === ws.id ? "取消" : "改名"}</button>
+                <button className="px-2" title="用当前标签和分屏更新快照" onClick={e => {
+                  e.stopPropagation();
+                  if (window.confirm(`用当前布局更新「${ws.name}」？`)) saveWorkspace(ws.name, ws.id);
+                }}>更新</button>
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    deleteWorkspace(ws.id);
+                    if (window.confirm(`删除工作区「${ws.name}」？`)) deleteWorkspace(ws.id);
                   }}
                   className="p-1 rounded hover:bg-[var(--tf-hover)] cursor-pointer"
                   style={{ color: "var(--tf-danger)" }}

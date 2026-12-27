@@ -32,6 +32,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [everythingActive, setEverythingActive] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState(false);
+  const [searchError, setSearchError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -152,23 +154,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     );
   }, [query, staticItems]);
 
-  // Debounced recursive search (uses Everything es.exe if installed)
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
-      setSearchResults([]);
-      return;
-    }
+    setSearchError("");
+    setSearchResults([]);
+    setSearching(q.length >= 2);
+    if (q.length < 2) return;
+    let active = true;
     const timer = window.setTimeout(() => {
-      setSearching(true);
-      api
-        .searchFiles(currentDir, q, 25)
-        .then(setSearchResults)
-        .catch(() => setSearchResults([]))
-        .finally(() => setSearching(false));
+      api.searchFiles(globalSearch ? "" : currentDir, q, 25)
+        .then((items) => { if (active) setSearchResults(items); })
+        .catch((error) => { if (active) setSearchError(String(error)); })
+        .finally(() => { if (active) setSearching(false); });
     }, 280);
-    return () => window.clearTimeout(timer);
-  }, [query, currentDir]);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, currentDir, globalSearch]);
 
   return (
     <div
@@ -201,7 +204,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 onClose();
               }
             }}
-            placeholder="跳转固定目录 / 收藏 / 命令，或搜索当前目录子文件..."
+            placeholder={globalSearch ? "搜索 Everything 索引或输入命令…" : "搜索当前目录及子目录，或输入命令…"}
             className="flex-1 bg-transparent outline-none text-[14px] placeholder:text-[var(--tf-muted)]"
             style={{ color: "var(--tf-text)" }}
           />
@@ -218,7 +221,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               color: "var(--tf-accent)",
             }}
           >
-            <span>已接入 Everything IPC 全盘秒搜</span>
+            <span style={{ color: "var(--tf-muted)" }}>搜索范围</span>
+            {["当前目录及子目录", "全盘 · Everything"].map((label, index) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={globalSearch === Boolean(index)}
+                className="rounded px-2 py-1 cursor-pointer"
+                style={globalSearch === Boolean(index)
+                  ? { background: "var(--tf-elevated)", color: "var(--tf-accent)" }
+                  : { color: "var(--tf-muted)" }}
+                onClick={() => {
+                  setGlobalSearch(Boolean(index));
+                  inputRef.current?.focus();
+                }}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         )}
 
@@ -251,9 +271,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 className="px-3 pt-2 pb-1 text-xs font-semibold"
                 style={{ color: "var(--tf-muted)" }}
               >
-                {searching
-                  ? "正在搜索当前目录..."
-                  : `文件搜索结果（${searchResults.length}）`}
+                {searchError || (searching
+                  ? (globalSearch ? "正在搜索全盘…" : "正在搜索当前目录…")
+                  : `文件搜索结果（${searchResults.length}，最多显示 25 项）`)}
               </div>
               {searchResults.map((res) => (
                 <button

@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Columns2,
+  ListChecks,
+  Pin,
   Folder,
   FolderKanban,
   Moon,
@@ -16,12 +18,14 @@ import { PIN_COLORS, type PaneId, type PinnedFolder } from "../types";
 import { isSamePath } from "../utils";
 
 interface TabBarProps {
+  onOpenTasks: () => void;
   onOpenWorkspaces: () => void;
   onOpenSettings: () => void;
   onDropFilesToDir: (destDir: string, isCopy: boolean) => void;
 }
 
 export const TabBar: React.FC<TabBarProps> = ({
+  onOpenTasks,
   onOpenWorkspaces,
   onOpenSettings,
   onDropFilesToDir,
@@ -37,6 +41,7 @@ export const TabBar: React.FC<TabBarProps> = ({
     selectTab,
     addTab,
     closeTab,
+    toggleTabPin,
     closeLeftTabs,
     closeRightTabs,
     closeOtherTabs,
@@ -486,7 +491,8 @@ export const TabBar: React.FC<TabBarProps> = ({
                   className="shrink-0"
                 />
                 <span className="truncate flex-1">{tab.title}</span>
-                {leftTabs.length > 1 && (
+                {tab.pinned && <Pin size={13} className="shrink-0" color="var(--tf-accent)" />}
+                {!tab.pinned && leftTabs.length > 1 && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -550,6 +556,10 @@ export const TabBar: React.FC<TabBarProps> = ({
           <span className="hidden sm:inline">分屏</span>
         </button>
 
+        <button title="任务中心 · 文件操作历史" aria-label="任务中心" onClick={onOpenTasks}
+          style={{color:"var(--tf-muted)"}} className="p-2 rounded-lg cursor-pointer hover:bg-[var(--tf-hover)]">
+          <ListChecks size={17} />
+        </button>
         <button
           onClick={onOpenWorkspaces}
           title="工作区"
@@ -587,7 +597,7 @@ export const TabBar: React.FC<TabBarProps> = ({
           className="fixed z-50 rounded-xl py-1.5 text-[13px] w-[156px] select-none"
           style={{
             left: Math.min(tabMenu.x, window.innerWidth - 168),
-            top: Math.min(tabMenu.y, window.innerHeight - 170),
+            top: Math.min(tabMenu.y, window.innerHeight - 214),
             background: "var(--tf-elevated)",
             border: "1px solid var(--tf-border)",
             boxShadow: "var(--tf-shadow)",
@@ -595,8 +605,12 @@ export const TabBar: React.FC<TabBarProps> = ({
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
         >
+          <button className="tf-ctx-item w-full text-left px-3 py-1.5 cursor-pointer"
+            onClick={() => { toggleTabPin(tabMenu.tabId, "left"); setTabMenu(null); }}>
+            {leftTabs.find(t => t.id === tabMenu.tabId)?.pinned ? "取消固定" : "固定标签"}
+          </button>
           <button
-            disabled={leftTabs.length <= 1}
+            disabled={leftTabs.length <= 1 || leftTabs.find(t => t.id === tabMenu.tabId)?.pinned}
             className="tf-ctx-item w-full text-left px-3 py-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-between gap-2 whitespace-nowrap"
             onClick={() => {
               closeTab(tabMenu.tabId, "left");
@@ -651,7 +665,7 @@ export const TabBar: React.FC<TabBarProps> = ({
           className="fixed z-50 rounded-xl py-2 text-[13px] min-w-[190px]"
           style={{
             left: Math.min(pinMenu.x, window.innerWidth - 210),
-            top: Math.min(pinMenu.y, window.innerHeight - 170),
+            top: Math.min(pinMenu.y, window.innerHeight - 214),
             background: "var(--tf-elevated)",
             border: "1px solid var(--tf-border)",
             boxShadow: "var(--tf-shadow)",

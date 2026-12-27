@@ -6,8 +6,10 @@ import {
   HardDrive,
   Image,
   Monitor,
+  Pencil,
   Trash2,
 } from "lucide-react";
+import { ModalShell } from "./Modals";
 import { api } from "../api";
 import { useStore } from "../store";
 import type { DriveInfo, KnownFolders } from "../types";
@@ -38,6 +40,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setDraggingPaths,
     showToast,
   } = useStore();
+  const [editing, setEditing] = useState<{path: string; label: string; group: string} | null>(null);
+  const groups = React.useMemo(() => {
+    const result = new Map<string, typeof favorites>();
+    for (const f of favorites) {
+      const key = f.group || "";
+      if (!result.has(key)) result.set(key, []);
+      result.get(key)!.push(f);
+    }
+    return Array.from(result);
+  }, [favorites]);
   const [trashHover, setTrashHover] = useState(false);
   const isTrashActive = trashHover || dragHoverTarget?.kind === "trash";
 
@@ -166,7 +178,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : (
           <div className="space-y-0.5">
-            {favorites.map((fav) => {
+            {groups.map(([name, members]) => (
+              <details key={name} open>
+                <summary className="cursor-pointer truncate px-2 py-1 text-xs" style={{color:"var(--tf-muted)"}}>
+                  {name || "未分组"} · {members.length}
+                </summary>
+                {members.map((fav) => {
               const active = isSamePath(currentPath, fav.path);
               return (
                 <div
@@ -198,6 +215,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     />
                     <span className="truncate">{fav.label}</span>
                   </div>
+                  <button title="编辑名称与分组" className="ml-auto opacity-0 group-hover:opacity-80 focus:opacity-100"
+                    onClick={e => { e.stopPropagation(); setEditing({...fav, group: fav.group || ""}); }}>
+                    <Pencil size={13} />
+                  </button>
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -210,9 +231,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </button>
                 </div>
               );
-            })}
+                })}
+              </details>
+            ))}
           </div>
         )}
+        {editing && <ModalShell title="编辑收藏" onClose={() => setEditing(null)}>
+          <form className="space-y-3" onSubmit={e => {
+            e.preventDefault();
+            useStore.getState().editFavorite(editing.path, editing.label, editing.group);
+            setEditing(null);
+          }}>
+            <div className="truncate" title={editing.path}>{editing.path}</div>
+            <label className="block">显示名称<input className="tf-field" autoFocus value={editing.label}
+              onChange={e => setEditing({...editing,label:e.target.value})}/></label>
+            <label className="block">分组<input className="tf-field" list="favorite-groups" value={editing.group}
+              placeholder="输入新分组或选择已有分组，留空取消分组"
+              onChange={e => setEditing({...editing,group:e.target.value})}/></label>
+            <datalist id="favorite-groups">{groups.map(([g]) => g && <option key={g} value={g}/>)}</datalist>
+            <button className="tf-primary">保存</button>
+          </form>
+        </ModalShell>}
       </div>
 
       {/* Drives */}

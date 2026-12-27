@@ -141,7 +141,7 @@ export function matchesFilter(name: string, query: string): boolean {
         .replace(/\s+/g, "")
         .toLowerCase();
       cached = { full, first };
-      if (pinyinCache.size > 2000) pinyinCache.clear();
+      if (pinyinCache.size >= 30000) pinyinCache.delete(pinyinCache.keys().next().value!);
       pinyinCache.set(name, cached);
     }
     return cached.first.includes(q) || cached.full.includes(q);
