@@ -26,6 +26,7 @@ import {
 import { finishTransfer } from "../transfers";
 import { api } from "../api";
 import { useStore } from "../store";
+import { FolderIcon } from "./FolderIcon";
 import type { FileEntry, GitStatusInfo, PaneId, SortField } from "../types";
 import {
   favoriteTarget,
@@ -58,12 +59,11 @@ interface FilePaneProps {
   pathInputRef?: React.RefObject<HTMLInputElement>;
 }
 
-const ROW_HEIGHT = 38;
+const ROW_HEIGHT = 26;
 
 function getFileIcon(entry: FileEntry, pinColor?: string) {
   if (entry.isDir) {
-    const color = pinColor || "var(--tf-folder)";
-    return <Folder size={18} fill={color} color={color} className="shrink-0" />;
+    return <FolderIcon size={16} color={pinColor} />;
   }
   const e = entry.extension;
   if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"].includes(e)) {
@@ -978,47 +978,47 @@ export const FilePane: React.FC<FilePaneProps> = ({
 
       {/* Address & action toolbar */}
       <div
-        className="flex items-center gap-2 px-3.5 py-2.5 shrink-0"
+        className="flex items-center gap-1.5 px-2 py-1.5 shrink-0"
         style={{
           background: "var(--tf-surface)",
           borderBottom: "1px solid var(--tf-border)",
         }}
       >
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             disabled={!canBack}
             onClick={() => goBack(paneId)}
             title="后退 (Alt+←)"
-            className="p-2 rounded-lg hover:bg-[var(--tf-hover)] disabled:opacity-30 cursor-pointer disabled:cursor-default"
+            className="p-1.5 rounded-[2px] hover:bg-[var(--tf-hover)] disabled:opacity-30 cursor-pointer disabled:cursor-default"
             style={{ color: "var(--tf-muted)" }}
           >
-            <ArrowLeft size={16} />
+            <ArrowLeft size={14} />
           </button>
           <button
             disabled={!canForward}
             onClick={() => goForward(paneId)}
             title="前进 (Alt+→)"
-            className="p-2 rounded-lg hover:bg-[var(--tf-hover)] disabled:opacity-30 cursor-pointer disabled:cursor-default"
+            className="p-1.5 rounded-[2px] hover:bg-[var(--tf-hover)] disabled:opacity-30 cursor-pointer disabled:cursor-default"
             style={{ color: "var(--tf-muted)" }}
           >
-            <ArrowRight size={16} />
+            <ArrowRight size={14} />
           </button>
           <button
             disabled={!canUp}
             onClick={() => goUp(paneId)}
             title="上级目录 (Backspace)"
-            className="p-2 rounded-lg hover:bg-[var(--tf-hover)] disabled:opacity-30 cursor-pointer disabled:cursor-default"
+            className="p-1.5 rounded-[2px] hover:bg-[var(--tf-hover)] disabled:opacity-30 cursor-pointer disabled:cursor-default"
             style={{ color: "var(--tf-muted)" }}
           >
-            <ArrowUp size={16} />
+            <ArrowUp size={14} />
           </button>
         </div>
 
         {/* Breadcrumb / editable address bar */}
         <div
-          className="flex-1 min-w-0 h-9 px-3 rounded-[10px] flex items-center text-[14px] overflow-hidden cursor-text"
+          className="flex-1 min-w-0 h-7 px-2 rounded-[2px] flex items-center text-[13px] overflow-hidden cursor-text"
           style={{
-            background: "var(--tf-chrome)",
+            background: "var(--tf-surface)",
             border: "1px solid var(--tf-border)",
           }}
           onClick={() => {
@@ -1128,10 +1128,10 @@ export const FilePane: React.FC<FilePaneProps> = ({
                 (e.target as HTMLInputElement).blur();
               }
             }}
-            placeholder="过滤... (Ctrl+F)"
-            className="w-full h-9 pl-8 pr-2.5 rounded-[10px] text-[13.5px] outline-none"
+            placeholder="搜索 / 过滤... (Ctrl+F)"
+            className="w-full h-7 pl-7 pr-2 rounded-[2px] text-[12.5px] outline-none placeholder:text-[var(--tf-muted)]"
             style={{
-              background: "var(--tf-chrome)",
+              background: "var(--tf-surface)",
               border: "1px solid var(--tf-border)",
               color: "var(--tf-text)",
             }}
@@ -1185,7 +1185,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
       {/* Column headers (List view only) */}
       {settings.viewMode === "list" && (
         <div
-          className="flex items-center px-5 py-2 text-[13px] font-semibold shrink-0 select-none"
+          className="flex items-center px-3 h-7 text-[12px] shrink-0 select-none"
           style={{
             color: "var(--tf-muted)",
             borderBottom: "1px solid var(--tf-border)",
@@ -1194,25 +1194,28 @@ export const FilePane: React.FC<FilePaneProps> = ({
         >
           <button
             onClick={() => setSort("name", paneId)}
-            className="flex-1 text-left cursor-pointer hover:opacity-80"
+            className="flex-1 h-full text-left pr-2 cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{ borderRight: "1px solid var(--tf-border)" }}
           >
             名称{sortIndicator("name")}
           </button>
           <button
             onClick={() => setSort("modified", paneId)}
-            className="w-40 shrink-0 text-left hidden md:block cursor-pointer hover:opacity-80"
+            className="w-36 h-full shrink-0 text-left px-2 hidden md:block cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{ borderRight: "1px solid var(--tf-border)" }}
           >
-            修改时间{sortIndicator("modified")}
+            修改日期{sortIndicator("modified")}
           </button>
           <button
             onClick={() => setSort("type", paneId)}
-            className="w-20 shrink-0 text-left hidden lg:block cursor-pointer hover:opacity-80"
+            className="w-20 h-full shrink-0 text-left px-2 hidden lg:block cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{ borderRight: "1px solid var(--tf-border)" }}
           >
             类型{sortIndicator("type")}
           </button>
           <button
             onClick={() => setSort("size", paneId)}
-            className="w-24 shrink-0 text-right cursor-pointer hover:opacity-80"
+            className="w-24 h-full shrink-0 text-right pl-2 cursor-pointer hover:bg-[var(--tf-hover)]"
           >
             大小{sortIndicator("size")}
           </button>
@@ -1318,11 +1321,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                     {isImage ? (
                       <Thumbnail entry={entry} />
                     ) : entry.isDir ? (
-                      <Folder
-                        size={46}
-                        fill={pinInfo?.color || "var(--tf-folder)"}
-                        color={pinInfo?.color || "var(--tf-folder)"}
-                      />
+                      <FolderIcon size={46} color={pinInfo?.color} />
                     ) : (
                       <div className="scale-[2.2] opacity-85">
                         {getFileIcon(entry)}
@@ -1394,16 +1393,16 @@ export const FilePane: React.FC<FilePaneProps> = ({
                     void handleOpenEntry(entry);
                   }}
                   onContextMenu={(e) => void handleRowContextMenu(e, entry)}
-                  className={`tf-row ${isSelected ? "is-selected" : ""} flex items-center px-3 rounded-[10px] text-[14px] cursor-pointer transition`}
+                  className={`tf-row ${isSelected ? "is-selected" : ""} flex items-center px-3 text-[13px] cursor-pointer`}
                   style={{
                     position: "absolute",
                     top: 0,
-                    left: "8px",
-                    width: "calc(100% - 16px)",
-                    height: `${ROW_HEIGHT - 4}px`,
-                    transform: `translateY(${vRow.start + 4}px)`,
+                    left: 0,
+                    width: "100%",
+                    height: `${ROW_HEIGHT}px`,
+                    transform: `translateY(${vRow.start}px)`,
                     opacity: isCut ? 0.42 : entry.isHidden ? 0.65 : 1,
-                    outline: isDropTarget ? "1.5px solid var(--tf-accent)" : "none",
+                    outline: isDropTarget ? "1px solid var(--tf-accent)" : "none",
                   }}
                 >
                   <div className="flex-1 min-w-0 flex items-center gap-2 pr-2">
@@ -1462,22 +1461,22 @@ export const FilePane: React.FC<FilePaneProps> = ({
                     )}
                   </div>
                   <div
-                    className="w-40 shrink-0 tabular hidden md:block text-[13px]"
+                    className="w-36 shrink-0 px-2 tabular hidden md:block text-[12.5px]"
                     style={{ color: "var(--tf-muted)" }}
                   >
                     {formatDate(entry.modifiedMs)}
                   </div>
                   <div
-                    className="w-20 shrink-0 uppercase hidden lg:block truncate text-[12.5px]"
+                    className="w-20 shrink-0 px-2 uppercase hidden lg:block truncate text-[12.5px]"
                     style={{ color: "var(--tf-muted)" }}
                   >
                     {entry.isDir ? "文件夹" : entry.extension || "文件"}
                   </div>
                   <div
-                    className="w-24 shrink-0 text-right tabular text-[13px]"
+                    className="w-24 shrink-0 pl-2 text-right tabular text-[12.5px]"
                     style={{ color: "var(--tf-muted)" }}
                   >
-                    {entry.isDir ? "--" : formatBytes(entry.size)}
+                    {entry.isDir ? "" : formatBytes(entry.size)}
                   </div>
                 </div>
               );

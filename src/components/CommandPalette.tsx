@@ -3,6 +3,7 @@ import { Folder, Search, Terminal, Columns2, Eye, Sun, Minus } from "lucide-reac
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "../store";
 import { api } from "../api";
+import { FolderIcon } from "./FolderIcon";
 import type { SearchResultItem } from "../types";
 import { getParentPath } from "../utils";
 
@@ -67,7 +68,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: `pin-${p.path}`,
         label: p.label,
         hint: `固定 · ${p.path}`,
-        icon: <Folder size={14} fill={p.color} color={p.color} />,
+        icon: <FolderIcon size={15} color={p.color} />,
         run: () => navigate(p.path, activePane),
       });
     });
@@ -77,7 +78,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: `fav-${f.path}`,
         label: f.label,
         hint: `收藏 · ${f.path}`,
-        icon: <Folder size={14} fill="var(--tf-folder)" color="var(--tf-folder)" />,
+        icon: <FolderIcon size={15} />,
         run: () => navigate(f.path, activePane),
       });
     });
@@ -289,11 +290,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   className="tf-ctx-item w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-md cursor-pointer text-left"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <Folder
-                      size={13}
-                      fill={res.isDir ? "var(--tf-folder)" : "none"}
-                      color={res.isDir ? "var(--tf-folder)" : "var(--tf-muted)"}
-                    />
+                    {res.isDir ? (
+                      <FolderIcon size={15} />
+                    ) : (
+                      <Folder size={13} color="var(--tf-muted)" />
+                    )}
                     <span className="truncate">{res.name}</span>
                   </div>
                   <span

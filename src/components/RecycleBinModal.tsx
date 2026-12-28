@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { useStore } from "../store";
+import { FolderIcon } from "./FolderIcon";
 import type { TrashEntry } from "../types";
 import { formatDate } from "../utils";
 
@@ -310,12 +311,7 @@ export const RecycleBinModal: React.FC<RecycleBinModalProps> = ({
                       className="w-4 h-4 accent-[#3B82F6] cursor-pointer shrink-0"
                     />
                     {item.isDir ? (
-                      <Folder
-                        size={17}
-                        fill="var(--tf-folder)"
-                        color="var(--tf-folder)"
-                        className="shrink-0"
-                      />
+                      <FolderIcon size={17} />
                     ) : (
                       <File
                         size={16}

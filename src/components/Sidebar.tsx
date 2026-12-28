@@ -13,6 +13,7 @@ import {
 import { ModalShell } from "./Modals";
 import { api } from "../api";
 import { useStore } from "../store";
+import { FolderIcon } from "./FolderIcon";
 import { PIN_COLORS, type DriveInfo, type KnownFolders, type FavoriteItem } from "../types";
 import { favoriteTarget, formatBytes, isSamePath } from "../utils";
 
@@ -85,7 +86,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ? { background: "var(--tf-accent-soft)", outline: "1px dashed var(--tf-accent)" } : {};
   const renderFavorite = (fav: FavoriteItem) => {
     const active = isSamePath(currentPath, fav.path);
-    const color = pinnedFolders[fav.path.toLowerCase()]?.color || "var(--tf-folder)";
+    const pinColor = pinnedFolders[fav.path.toLowerCase()]?.color;
     return (
       <div key={fav.path} data-drop-dir={fav.path}
         className="group flex items-center gap-2 px-2.5 py-2 rounded-[10px] hover:bg-[var(--tf-hover)]"
@@ -120,7 +121,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (e.detail === 0 || !drag.current?.active) handleClick(fav.path,e);
             drag.current = null;
           }}>
-          <Folder size={16} color={color} fill={color} className="shrink-0"/>
+          <FolderIcon size={16} color={pinColor} />
           <span className="truncate">{fav.label}</span>
         </button>
         <button title="编辑名称、分组与颜色" className="opacity-0 group-hover:opacity-80 focus:opacity-100"
@@ -135,21 +136,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className="w-56 shrink-0 p-3 flex flex-col gap-5 overflow-y-auto text-[14px] select-none"
+      className="w-[200px] shrink-0 px-1.5 py-2 flex flex-col gap-3 overflow-y-auto text-[13px] select-none"
       style={{
-        background: "var(--tf-chrome)",
+        background: "var(--tf-surface)",
         borderRight: "1px solid var(--tf-border)",
       }}
     >
       {/* Quick access */}
       <div>
         <div
-          className="px-2.5 pb-1.5 text-[12px] font-semibold tracking-wide"
+          className="px-2 pb-1 text-[12px] font-semibold"
           style={{ color: "var(--tf-muted)" }}
         >
-          快捷访问
+          快速访问
         </div>
-        <div className="space-y-0.5">
+        <div className="space-y-px">
           {quickLinks.map((item) => {
             const Icon = item.icon;
             const active = isSamePath(currentPath, item.path);
@@ -168,14 +169,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                 }}
                 title={`${item.path}\nCtrl+点击新开标签`}
-                className="flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] cursor-pointer transition hover:bg-[var(--tf-hover)]"
+                className="flex items-center gap-2 px-2 py-1 rounded-[2px] cursor-pointer hover:bg-[var(--tf-hover)]"
                 style={{
-                  background: active ? "var(--tf-accent-soft)" : "transparent",
-                  color: active ? "var(--tf-accent)" : "var(--tf-text)",
-                  fontWeight: active ? 600 : 400,
+                  background: active ? "var(--tf-selected)" : "transparent",
+                  color: "var(--tf-text)",
                 }}
               >
-                <Icon size={17} className="shrink-0 opacity-85" />
+                <Icon size={15} className="shrink-0" style={{ color: "var(--tf-accent)" }} />
                 <span className="truncate">{item.label}</span>
               </div>
             );
@@ -209,7 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }
             }}
             title="点击打开回收站，或将文件拖入移至回收站"
-            className="flex items-center gap-2.5 px-2.5 py-2 rounded-[10px] cursor-pointer transition hover:bg-[var(--tf-hover)]"
+            className="flex items-center gap-2 px-2 py-1 rounded-[2px] cursor-pointer hover:bg-[var(--tf-hover)]"
             style={{
               background: isTrashActive ? "rgba(239,68,68,0.12)" : "transparent",
               color: isTrashActive ? "var(--tf-danger)" : "var(--tf-text)",
@@ -218,7 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 : "1px solid transparent",
             }}
           >
-            <Trash2 size={17} className="shrink-0 opacity-85" />
+            <Trash2 size={15} className="shrink-0 opacity-85" />
             <span className="truncate">
               {isTrashActive ? "松开移入回收站" : "回收站"}
             </span>
@@ -320,20 +320,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Drives */}
       <div>
         <div
-          className="px-2.5 pb-1.5 text-[12px] font-semibold tracking-wide"
+          className="px-2 pb-1 text-[12px] font-semibold"
           style={{ color: "var(--tf-muted)" }}
         >
           此电脑
         </div>
-        <div className="space-y-1.5">
+        <div className="space-y-px">
           {drives.map((d) => {
             const active = isSamePath(currentPath, d.path);
-            const used = d.totalBytes > 0 ? Math.max(0, d.totalBytes - d.freeBytes) : 0;
-            const pct = d.totalBytes > 0 ? Math.round((used / d.totalBytes) * 100) : 0;
+            const tip =
+              d.totalBytes > 0
+                ? `${d.label} (${d.letter})\n可用 ${formatBytes(d.freeBytes)} / 共 ${formatBytes(d.totalBytes)}`
+                : `${d.label} (${d.letter})`;
             return (
               <div
                 key={d.path}
                 data-drop-dir={d.path}
+                title={tip}
                 onClick={(e) => handleClick(d.path, e)}
                 onDragOver={(e) => {
                   if (draggingPaths.length > 0) e.preventDefault();
@@ -344,43 +347,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onDropFilesToDir(d.path, e.ctrlKey);
                   }
                 }}
-                className="px-2.5 py-2 rounded-[10px] cursor-pointer transition hover:bg-[var(--tf-hover)]"
+                className="flex items-center gap-2 px-2 py-1 rounded-[2px] cursor-pointer hover:bg-[var(--tf-hover)]"
                 style={{
-                  background: active ? "var(--tf-accent-soft)" : "transparent",
+                  background: active ? "var(--tf-selected)" : "transparent",
+                  color: "var(--tf-text)",
                 }}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <HardDrive
-                    size={16}
-                    style={{ color: active ? "var(--tf-accent)" : "var(--tf-muted)" }}
-                    className="shrink-0"
-                  />
-                  <span className="truncate font-normal">
-                    {d.label} ({d.letter})
-                  </span>
-                </div>
-                {d.totalBytes > 0 && (
-                  <>
-                    <div
-                      className="h-1.5 rounded-full mt-1.5 overflow-hidden"
-                      style={{ background: "var(--tf-border)" }}
-                    >
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${pct}%`,
-                          background: pct > 90 ? "var(--tf-danger)" : "var(--tf-accent)",
-                        }}
-                      />
-                    </div>
-                    <div
-                      className="mt-1 text-[12px] tabular opacity-85"
-                      style={{ color: "var(--tf-muted)" }}
-                    >
-                      可用 {formatBytes(d.freeBytes)}
-                    </div>
-                  </>
-                )}
+                <HardDrive
+                  size={15}
+                  style={{ color: active ? "var(--tf-accent)" : "var(--tf-muted)" }}
+                  className="shrink-0"
+                />
+                <span className="truncate font-normal">
+                  {d.label} ({d.letter})
+                </span>
               </div>
             );
           })}

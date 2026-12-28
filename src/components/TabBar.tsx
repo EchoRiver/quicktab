@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { useStore } from "../store";
+import { FolderIcon } from "./FolderIcon";
 import { PIN_COLORS, type PaneId, type PinnedFolder } from "../types";
 import { isSamePath } from "../utils";
 
@@ -258,7 +259,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   return (
     <div
-      className="flex items-center justify-between px-3.5 h-12 gap-3 shrink-0 select-none relative"
+      className="flex items-center justify-between pl-2 h-9 gap-1 shrink-0 select-none relative"
       style={{
         background: "var(--tf-chrome)",
         borderBottom: "1px solid var(--tf-border)",
@@ -270,94 +271,8 @@ export const TabBar: React.FC<TabBarProps> = ({
         }
       }}
     >
-      {/* Left: Apple-style traffic lights (outside drag region!) + Pinned folders + Pill Tabs */}
-      <div className="flex items-center gap-2 min-w-0 overflow-x-auto flex-1 h-full">
-        {/* macOS-style traffic light controls with hover glyphs */}
-        <div
-          className="flex items-center gap-2 pr-2 mr-1 shrink-0 group/tl relative z-30 h-full"
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              void api.hideWindow();
-            }}
-            title="隐藏到托盘 (Alt+E 唤出)"
-            className="w-5 h-5 -mx-0.5 rounded-full cursor-pointer transition flex items-center justify-center"
-          >
-            <span
-              className="w-3.5 h-3.5 rounded-full flex items-center justify-center hover:brightness-105"
-              style={{ background: "#FF5F57" }}
-            >
-              <svg
-                width="8"
-                height="8"
-                viewBox="0 0 10 10"
-                className="pointer-events-none opacity-0 group-hover/tl:opacity-100 transition-opacity"
-                stroke="#4C0002"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              >
-                <line x1="2" y1="2" x2="8" y2="8" />
-                <line x1="8" y1="2" x2="2" y2="8" />
-              </svg>
-            </span>
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              void api.minimizeWindow();
-            }}
-            title="最小化"
-            className="w-5 h-5 -mx-0.5 rounded-full cursor-pointer transition flex items-center justify-center"
-          >
-            <span
-              className="w-3.5 h-3.5 rounded-full flex items-center justify-center hover:brightness-105"
-              style={{ background: "#FEBC2E" }}
-            >
-              <svg
-                width="8"
-                height="8"
-                viewBox="0 0 10 10"
-                className="pointer-events-none opacity-0 group-hover/tl:opacity-100 transition-opacity"
-                stroke="#5A3D00"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              >
-                <line x1="2" y1="5" x2="8" y2="5" />
-              </svg>
-            </span>
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              void api.toggleMaximizeWindow();
-            }}
-            title="最大化 / 还原"
-            className="w-5 h-5 -mx-0.5 rounded-full cursor-pointer transition flex items-center justify-center"
-          >
-            <span
-              className="w-3.5 h-3.5 rounded-full flex items-center justify-center hover:brightness-105"
-              style={{ background: "#28C840" }}
-            >
-              <svg
-                width="8"
-                height="8"
-                viewBox="0 0 10 10"
-                className="pointer-events-none opacity-0 group-hover/tl:opacity-100 transition-opacity"
-                fill="#004D00"
-              >
-                <path d="M2 2h4L2 6V2zm6 6H4l4-4v4z" />
-              </svg>
-            </span>
-          </button>
-        </div>
+      {/* Left: Pinned folders + Explorer-style Tabs */}
+      <div className="flex items-end gap-1 min-w-0 overflow-x-auto flex-1 h-full pt-1">
 
         {/* Pinned colored folders */}
         {topPins.length > 0 && (
@@ -398,12 +313,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                     border: `1px solid ${isActive ? pin.color || "var(--tf-folder)" : "transparent"}`,
                   }}
                 >
-                  <Folder
-                    size={15}
-                    fill={pin.color || "var(--tf-folder)"}
-                    color={pin.color || "var(--tf-folder)"}
-                    className="shrink-0"
-                  />
+                  <FolderIcon size={15} color={pin.color} />
                   <span className="max-w-[96px] truncate">{pin.label}</span>
                 </button>
               );
@@ -465,34 +375,42 @@ export const TabBar: React.FC<TabBarProps> = ({
                   }
                 }}
                 title={tab.path}
-                className="group flex items-center gap-2.5 pl-3.5 pr-2.5 py-1.5 rounded-[10px] text-[13.5px] font-normal cursor-pointer transition min-w-[104px] max-w-[220px] shrink-0 hover:bg-[var(--tf-hover)]"
+                className="group flex items-center gap-2 px-2.5 h-[30px] rounded-t-[3px] text-[12.5px] font-normal cursor-pointer transition min-w-[100px] max-w-[210px] shrink-0 hover:bg-[var(--tf-hover)]"
                 style={{
                   background: isActive
-                    ? "var(--tf-elevated)"
+                    ? "var(--tf-surface)"
                     : "transparent",
                   color: isActive ? "var(--tf-text)" : "var(--tf-muted)",
                   opacity: dragTabIndex === idx ? 0.5 : 1,
-                  border: `1px solid ${
+                  borderTop: `1px solid ${
                     isDropHover || isTabReorderTarget
                       ? "var(--tf-accent)"
                       : isActive
                         ? "var(--tf-border)"
                         : "transparent"
                   }`,
+                  borderLeft: `1px solid ${
+                    isDropHover || isTabReorderTarget
+                      ? "var(--tf-accent)"
+                      : isActive
+                        ? "var(--tf-border)"
+                        : "transparent"
+                  }`,
+                  borderRight: `1px solid ${
+                    isDropHover || isTabReorderTarget
+                      ? "var(--tf-accent)"
+                      : isActive
+                        ? "var(--tf-border)"
+                        : "transparent"
+                  }`,
+                  borderBottom: isActive ? "1px solid var(--tf-surface)" : "1px solid transparent",
+                  marginBottom: isActive ? "-1px" : "0",
                 }}
               >
-                <Folder
+                <FolderIcon
                   size={15}
-                  fill={
-                    pin?.color ||
-                    (isActive ? "var(--tf-folder)" : "currentColor")
-                  }
-                  color={
-                    pin?.color ||
-                    (isActive ? "var(--tf-folder)" : "currentColor")
-                  }
-                  opacity={isActive || pin ? 1 : 0.6}
-                  className="shrink-0"
+                  color={pin?.color}
+                  muted={!isActive && !pin}
                 />
                 <span className="truncate flex-1">{tab.title}</span>
                 {tab.pinned && <Pin size={13} className="shrink-0" color="var(--tf-accent)" />}
@@ -545,54 +463,109 @@ export const TabBar: React.FC<TabBarProps> = ({
         </div>
       </div>
 
-      {/* Right actions */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          onClick={toggleSplit}
-          title="切换左右分屏 (Ctrl+E)"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
-          style={{
-            color: splitEnabled ? "var(--tf-accent)" : "var(--tf-muted)",
-            background: splitEnabled ? "var(--tf-accent-soft)" : "transparent",
-          }}
-        >
-          <Columns2 size={16} />
-          <span className="hidden sm:inline">分屏</span>
-        </button>
+      {/* Right actions + native Windows-style window controls */}
+      <div className="flex items-center shrink-0 h-full">
+        <div className="flex items-center gap-0.5 pr-1.5">
+          <button
+            onClick={toggleSplit}
+            title="切换左右分屏 (Ctrl+E)"
+            className="flex items-center gap-1 px-2 py-1 rounded-[2px] text-[12.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{
+              color: splitEnabled ? "var(--tf-accent)" : "var(--tf-muted)",
+              background: splitEnabled ? "var(--tf-accent-soft)" : "transparent",
+            }}
+          >
+            <Columns2 size={14} />
+            <span className="hidden sm:inline">分屏</span>
+          </button>
 
-        <button title="任务中心 · 文件操作历史" aria-label="任务中心" onClick={onOpenTasks}
-          style={{color:"var(--tf-muted)"}} className="p-2 rounded-lg cursor-pointer hover:bg-[var(--tf-hover)]">
-          <ListChecks size={17} />
-        </button>
-        <button
-          onClick={onOpenWorkspaces}
-          title="工作区"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
-          style={{ color: "var(--tf-muted)" }}
-        >
-          <FolderKanban size={16} />
-          <span className="hidden sm:inline">工作区</span>
-        </button>
+          <button title="任务中心 · 文件操作历史" aria-label="任务中心" onClick={onOpenTasks}
+            style={{color:"var(--tf-muted)"}} className="p-1.5 rounded-[2px] cursor-pointer hover:bg-[var(--tf-hover)]">
+            <ListChecks size={15} />
+          </button>
+          <button
+            onClick={onOpenWorkspaces}
+            title="工作区"
+            className="flex items-center gap-1 px-2 py-1 rounded-[2px] text-[12.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{ color: "var(--tf-muted)" }}
+          >
+            <FolderKanban size={14} />
+            <span className="hidden sm:inline">工作区</span>
+          </button>
 
-        <button
-          onClick={() =>
-            updateSettings({ theme: isDark ? "light" : "dark" })
-          }
-          title={isDark ? "切换浅色模式" : "切换深色模式"}
-          className="p-2 rounded-lg transition cursor-pointer hover:bg-[var(--tf-hover)]"
-          style={{ color: "var(--tf-muted)" }}
-        >
-          {isDark ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
+          <button
+            onClick={() =>
+              updateSettings({ theme: isDark ? "light" : "dark" })
+            }
+            title={isDark ? "切换浅色模式" : "切换深色模式"}
+            className="p-1.5 rounded-[2px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{ color: "var(--tf-muted)" }}
+          >
+            {isDark ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
 
-        <button
-          onClick={onOpenSettings}
-          title="设置"
-          className="p-2 rounded-lg transition cursor-pointer hover:bg-[var(--tf-hover)]"
-          style={{ color: "var(--tf-muted)" }}
+          <button
+            onClick={onOpenSettings}
+            title="设置"
+            className="p-1.5 rounded-[2px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{ color: "var(--tf-muted)" }}
+          >
+            <Settings size={14} />
+          </button>
+        </div>
+
+        {/* Classic Windows 10 right-side window control buttons */}
+        <div
+          className="flex items-center h-full relative z-30"
+          onMouseDown={(e) => e.stopPropagation()}
         >
-          <Settings size={16} />
-        </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              void api.minimizeWindow();
+            }}
+            title="最小化 (Ctrl+M)"
+            className="w-11 h-full flex items-center justify-center cursor-pointer hover:bg-[var(--tf-hover)] transition"
+            style={{ color: "var(--tf-text)" }}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" className="pointer-events-none" stroke="currentColor" strokeWidth="1">
+              <line x1="0" y1="5" x2="10" y2="5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              void api.toggleMaximizeWindow();
+            }}
+            title="最大化 / 还原"
+            className="w-11 h-full flex items-center justify-center cursor-pointer hover:bg-[var(--tf-hover)] transition"
+            style={{ color: "var(--tf-text)" }}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" className="pointer-events-none" fill="none" stroke="currentColor" strokeWidth="1">
+              <rect x="0.5" y="0.5" width="9" height="9" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              void api.hideWindow();
+            }}
+            title="隐藏到托盘 (Alt+E 唤出)"
+            className="w-11 h-full flex items-center justify-center cursor-pointer transition hover:bg-[#e81123] hover:text-white"
+            style={{ color: "var(--tf-text)" }}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" className="pointer-events-none" stroke="currentColor" strokeWidth="1">
+              <line x1="0" y1="0" x2="10" y2="10" />
+              <line x1="10" y1="0" x2="0" y2="10" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* Tab right-click context menu */}
