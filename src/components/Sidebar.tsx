@@ -44,8 +44,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
     addTab,
     toggleFavorite,
     setDraggingPaths,
+    updateSettings,
     showToast,
   } = useStore();
+  const [sidebarWidth, setSidebarWidth] = useState<number>(settings.sidebarWidth || 200);
+  const resizeCleanupRef = React.useRef<(() => void) | null>(null);
+
+  React.useEffect(() => {
+    if (typeof settings.sidebarWidth === "number") {
+      setSidebarWidth(settings.sidebarWidth);
+    }
+  }, [settings.sidebarWidth]);
+
+  React.useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+    };
+  }, []);
+
+  const startSidebarResize = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    resizeCleanupRef.current?.();
+    const startX = e.clientX;
+    const startW = sidebarWidth;
+    let latestW = startW;
+
+    const onMove = (me: MouseEvent) => {
+      latestW = Math.min(420, Math.max(150, Math.round(startW + (me.clientX - startX))));
+      setSidebarWidth(latestW);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
+      resizeCleanupRef.current = null;
+    };
+
+    const onUp = () => {
+      cleanup();
+      updateSettings({ sidebarWidth: latestW });
+    };
+
+    resizeCleanupRef.current = cleanup;
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
+  };
   const [editing, setEditing] = useState<{path: string; label: string; group: string; color: string} | null>(null);
   const [groupEdit, setGroupEdit] = useState<{name: string | null; draft: string; count: number} | null>(null);
   const [groupError, setGroupError] = useState("");
@@ -130,30 +176,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const drag = React.useRef<{x:number; y:number; active:boolean} | null>(null);
+  const [favDropHint, setFavDropHint] = useState<{ path: string; after: boolean } | null>(null);
   const targetStyle = (name: string) => dragHoverTarget?.kind === "favorite" && dragHoverTarget.group === name
     ? { background: "var(--tf-accent-soft)", outline: "1px dashed var(--tf-accent)" } : {};
   const renderFavoriteIcon = (fav: FavoriteItem, pinColor?: string) => {
     if (!fav.isFile) return <FolderIcon size={15} color={pinColor} />;
     const ext = fav.path.split(".").pop()?.toLowerCase() || "";
     if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"].includes(ext)) {
-      return <FileImage size={15} className="shrink-0" style={{ color: "#10B981" }} />;
+      return <FileImage size={15} className="shrink-0" style={{ color: pinColor || "#10B981" }} />;
     }
     if (["ts", "tsx", "js", "jsx", "py", "rs", "go", "java", "c", "cpp", "cs", "json", "html", "css"].includes(ext)) {
-      return <FileCode2 size={15} className="shrink-0" style={{ color: "#0078D7" }} />;
+      return <FileCode2 size={15} className="shrink-0" style={{ color: pinColor || "#0078D7" }} />;
     }
     if (["txt", "md", "doc", "docx", "pdf", "xls", "xlsx", "csv"].includes(ext)) {
-      return <FileText size={15} className="shrink-0" style={{ color: "#0078D7" }} />;
+      return <FileText size={15} className="shrink-0" style={{ color: pinColor || "#0078D7" }} />;
     }
-    return <File size={15} className="shrink-0" style={{ color: "var(--tf-muted)" }} />;
+    return <File size={15} className="shrink-0" style={{ color: pinColor || "var(--tf-muted)" }} />;
   };
 
   const renderFavorite = (fav: FavoriteItem) => {
     const active = !fav.isFile && isSamePath(currentPath, fav.path);
     const pinColor = pinnedFolders[fav.path.toLowerCase()]?.color;
+    const isDropBefore = favDropHint && isSamePath(favDropHint.path, fav.path) && !favDropHint.after;
+    const isDropAfter = favDropHint && isSamePath(favDropHint.path, fav.path) && favDropHint.after;
     return (
-      <div key={fav.path} data-drop-dir={fav.isFile ? undefined : fav.path}
+      <div
+        key={fav.path}
+        data-favorite-path={fav.path}
+        data-drop-dir={fav.isFile ? undefined : fav.path}
         className="group flex items-center gap-1.5 px-2 py-1 rounded-[2px] hover:bg-[var(--tf-hover)]"
-        style={{ background: active ? "var(--tf-selected)" : undefined, color: "var(--tf-text)" }}>
+        style={{
+          background: active ? "var(--tf-selected)" : undefined,
+          color: "var(--tf-text)",
+          boxShadow: isDropBefore
+            ? "inset 0 2px 0 0 var(--tf-accent)"
+            : isDropAfter
+              ? "inset 0 -2px 0 0 var(--tf-accent)"
+              : undefined,
+        }}>
         <button title={fav.isFile ? `${fav.path}\n点击直接打开文件` : fav.path} className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
           onPointerDown={e => {
             if (e.button !== 0) return;
@@ -168,16 +228,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const state = useStore.getState();
             state.setDraggingPaths([fav.path]);
             state.setDragCursor({x:e.clientX,y:e.clientY});
-            const group = favoriteTarget(e.clientX,e.clientY);
-            state.setDragHoverTarget(group === undefined ? null : {kind:"favorite", group});
+
+            const hitEl = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-favorite-path]");
+            const hitPath = hitEl?.dataset.favoritePath;
+            if (hitEl && hitPath && !isSamePath(hitPath, fav.path)) {
+              const rect = hitEl.getBoundingClientRect();
+              const after = e.clientY > rect.top + rect.height / 2;
+              setFavDropHint({ path: hitPath, after });
+              state.setDragHoverTarget(null);
+            } else {
+              setFavDropHint(null);
+              const group = favoriteTarget(e.clientX,e.clientY);
+              state.setDragHoverTarget(group === undefined ? null : {kind:"favorite", group});
+            }
           }}
           onPointerUp={e => {
             if (!drag.current?.active) return;
-            const group = favoriteTarget(e.clientX,e.clientY);
+            const hitEl = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-favorite-path]");
+            const hitPath = hitEl?.dataset.favoritePath;
+            const after = hitEl
+              ? e.clientY > hitEl.getBoundingClientRect().top + hitEl.getBoundingClientRect().height / 2
+              : false;
+            const group = favoriteTarget(e.clientX, e.clientY);
+            setFavDropHint(null);
             useStore.getState().endPointerDrag();
-            if (group !== undefined) useStore.getState().addFavorites([fav.path], group);
+            if (hitPath && !isSamePath(hitPath, fav.path)) {
+              useStore.getState().reorderFavorite(fav.path, hitPath, after);
+            } else if (group !== undefined) {
+              useStore.getState().addFavorites([fav.path], group);
+            }
           }}
           onLostPointerCapture={() => {
+            setFavDropHint(null);
             if (drag.current?.active) useStore.getState().endPointerDrag();
           }}
           onClick={e => {
@@ -276,12 +358,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className="w-[200px] shrink-0 px-1.5 py-2 flex flex-col gap-3 overflow-y-auto text-[13px] select-none"
+      className="relative shrink-0 px-1.5 py-2 flex flex-col gap-3 overflow-y-auto text-[13px] select-none"
       style={{
+        width: `${sidebarWidth}px`,
         background: "var(--tf-surface)",
         borderRight: "1px solid var(--tf-border)",
       }}
     >
+      {/* Right-edge resize handle */}
+      <div
+        onMouseDown={startSidebarResize}
+        title="拖动调整侧栏宽度（双击恢复默认）"
+        onDoubleClick={() => {
+          setSidebarWidth(200);
+          updateSettings({ sidebarWidth: 200 });
+        }}
+        className="absolute top-0 right-0 w-1.5 h-full cursor-col-resize z-20 hover:bg-[var(--tf-accent)]/50 transition-colors"
+      />
       {/* Quick access */}
       <div>
         <div
@@ -428,7 +521,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               placeholder="不分组（可选填或选择已有分组）"
               onChange={e => setEditing({...editing,group:e.target.value})}/></label>
             <datalist id="favorite-groups">{groups.map(([g]) => g && <option key={g} value={g}/>)}</datalist>
-            <div>文件夹颜色
+            <div>图标颜色
               <div className="flex items-center gap-2 mt-2">
                 {PIN_COLORS.map(c => <button key={c.value} type="button" title={c.name} aria-label={c.name}
                   className="rounded-full w-5 h-5 cursor-pointer"

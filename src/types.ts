@@ -95,6 +95,7 @@ export interface AppSettings {
   defaultShell: "cmd" | "powershell" | "wt";
   viewMode: "list" | "grid";
   startMinimized: boolean;
+  sidebarWidth?: number;
 }
 
 export interface TransferProgress {

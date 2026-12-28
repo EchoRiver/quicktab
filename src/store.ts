@@ -89,6 +89,7 @@ interface AppStore {
   toggleTabPin: (id: string, pane: PaneId) => void;
   editFavorite: (path: string, label: string, group: string) => void;
   addFavorites: (paths: string[], group?: string, filePaths?: Set<string>) => void;
+  reorderFavorite: (fromPath: string, toPath: string, insertAfter?: boolean) => void;
   removeFavoriteGroup: (name: string) => void;
   renameFavoriteGroup: (current: string | null, next: string) => Promise<void>;
   renameWorkspace: (id: string, name: string) => void;
@@ -686,6 +687,23 @@ export const useStore = create<AppStore>((set, get) => ({
     get().persistFavorites();
     get().updateSettings({ favoriteGroups: Array.from(existingGroups) });
     get().showToast(`已将 ${changed} 项加入${normGroup ? "「" + normGroup + "」" : "收藏夹"}`, "success");
+  },
+
+  reorderFavorite: (fromPath, toPath, insertAfter = false) => {
+    const favorites = [...get().favorites];
+    const fromIdx = favorites.findIndex((f) => isSamePath(f.path, fromPath));
+    const toIdx = favorites.findIndex((f) => isSamePath(f.path, toPath));
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+
+    const targetGroup = favorites[toIdx].group || "";
+    const [moved] = favorites.splice(fromIdx, 1);
+    const updatedMoved = { ...moved, group: targetGroup };
+    const newToIdx = favorites.findIndex((f) => isSamePath(f.path, toPath));
+    if (newToIdx < 0) return;
+    favorites.splice(insertAfter ? newToIdx + 1 : newToIdx, 0, updatedMoved);
+
+    set({ favorites });
+    get().persistFavorites();
   },
 
   removeFavoriteGroup: (name) => {

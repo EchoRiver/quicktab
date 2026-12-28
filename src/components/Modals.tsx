@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { getVersion } from "@tauri-apps/api/app";
 import { useStore } from "../store";
 import { api } from "../api";
 
@@ -166,12 +167,14 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
 }) => {
   const { settings, updateSettings, showToast } = useStore();
   const [autostart, setAutostart] = useState(false);
+  const [appVersion, setAppVersion] = useState("");
   const [updateState, setUpdateState] = useState<
     "idle" | "checking" | "downloading" | "latest"
   >("idle");
 
   useEffect(() => {
     api.getAutostart().then(setAutostart).catch(() => setAutostart(false));
+    getVersion().then(setAppVersion).catch(() => {});
   }, []);
 
   const handleCheckUpdate = async () => {
@@ -320,7 +323,21 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
 
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-0.5">
-            <div className="font-semibold">软件更新</div>
+            <div className="font-semibold flex items-center gap-2">
+              <span>软件更新</span>
+              {appVersion && (
+                <span
+                  className="text-xs font-normal px-1.5 py-0.5 rounded tabular"
+                  style={{
+                    background: "var(--tf-chrome)",
+                    border: "1px solid var(--tf-border)",
+                    color: "var(--tf-muted)",
+                  }}
+                >
+                  v{appVersion}
+                </span>
+              )}
+            </div>
             <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
               从 GitHub Releases 自动检测并覆盖升级
             </div>
