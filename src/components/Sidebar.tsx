@@ -50,21 +50,67 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [groupEdit, setGroupEdit] = useState<{name: string | null; draft: string; count: number} | null>(null);
   const [groupError, setGroupError] = useState("");
   const [saving, setSaving] = useState(false);
-  const editGroup = (name: string | null, count: number) => {
+  const editGroup = (name: string | null, count: number, initialDraft?: string) => {
     setGroupError("");
-    setGroupEdit({ name, draft: name || "", count });
+    setGroupEdit({ name, draft: initialDraft ?? name ?? "", count });
   };
+
   const groups = React.useMemo(() => {
     const result = new Map<string, typeof favorites>();
-    for (const name of settings.favoriteGroups || []) result.set(name, []);
+    const addWithAncestors = (raw: string) => {
+      const parts = raw.split("/").map((s) => s.trim()).filter(Boolean);
+      let acc = "";
+      for (const p of parts) {
+        acc = acc ? `${acc}/${p}` : p;
+        if (!result.has(acc)) result.set(acc, []);
+      }
+    };
+    for (const name of settings.favoriteGroups || []) addWithAncestors(name);
     for (const f of favorites) {
       const key = f.group || "";
       if (!key) continue;
-      if (!result.has(key)) result.set(key, []);
-      result.get(key)!.push(f);
+      addWithAncestors(key);
+      const normKey = key.split("/").map((s) => s.trim()).filter(Boolean).join("/");
+      result.get(normKey)?.push(f);
     }
     return Array.from(result);
   }, [favorites, settings.favoriteGroups]);
+
+  interface GroupNode {
+    name: string;
+    fullPath: string;
+    items: FavoriteItem[];
+    children: GroupNode[];
+  }
+
+  const groupTree = React.useMemo<GroupNode[]>(() => {
+    const nodes = new Map<string, GroupNode>();
+    for (const [fullPath, items] of groups) {
+      const parts = fullPath.split("/");
+      nodes.set(fullPath, {
+        name: parts[parts.length - 1],
+        fullPath,
+        items,
+        children: [],
+      });
+    }
+    const roots: GroupNode[] = [];
+    for (const node of nodes.values()) {
+      const parts = node.fullPath.split("/");
+      if (parts.length === 1) {
+        roots.push(node);
+      } else {
+        const parentPath = parts.slice(0, -1).join("/");
+        const parent = nodes.get(parentPath);
+        if (parent) parent.children.push(node);
+        else roots.push(node);
+      }
+    }
+    return roots;
+  }, [groups]);
+
+  const countGroupItems = (node: GroupNode): number =>
+    node.items.length + node.children.reduce((acc, c) => acc + countGroupItems(c), 0);
   const [trashHover, setTrashHover] = useState(false);
   const isTrashActive = trashHover || dragHoverTarget?.kind === "trash";
 
@@ -153,6 +199,77 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
         <button title="移除收藏" className="opacity-0 group-hover:opacity-80 focus:opacity-100"
           onClick={() => toggleFavorite(fav.path)}><Trash2 size={13}/></button>
+      </div>
+    );
+  };
+
+  const renderGroupNode = (node: GroupNode, depth = 0): React.ReactNode => {
+    const total = countGroupItems(node);
+    return (
+      <div
+        className="relative rounded-[2px] my-0.5"
+        key={node.fullPath}
+        data-favorite-group={node.fullPath}
+        style={{
+          paddingLeft: depth > 0 ? 10 : 0,
+          ...targetStyle(node.fullPath),
+        }}
+      >
+        <details open className="group/grp">
+          <summary
+            className="cursor-pointer truncate pl-1.5 pr-11 py-1 text-xs rounded-[2px] hover:bg-[var(--tf-hover)]"
+            style={{ color: "var(--tf-muted)" }}
+            title={node.fullPath}
+            onDoubleClick={(e) => {
+              e.preventDefault();
+              editGroup(node.fullPath, total);
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              editGroup(node.fullPath, total);
+            }}
+          >
+            {node.name} · {total}
+          </summary>
+          {node.items.map(renderFavorite)}
+          {node.children.map((child) => renderGroupNode(child, depth + 1))}
+          {total === 0 && (
+            <div
+              className="pl-4 py-1 text-[11.5px]"
+              style={{ color: "var(--tf-muted)", opacity: 0.75 }}
+            >
+              拖到此处加入分组
+            </div>
+          )}
+        </details>
+        <div className="absolute top-0 right-0.5 flex items-center opacity-0 group-hover/grp:opacity-100 hover:opacity-100 transition-opacity">
+          <button
+            type="button"
+            title={`在「${node.name}」下新建子分组`}
+            aria-label={`新建子分组：${node.fullPath}`}
+            className="p-1 rounded-[2px] cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{ color: "var(--tf-muted)" }}
+            onClick={(e) => {
+              e.stopPropagation();
+              editGroup(null, 0, `${node.fullPath}/`);
+            }}
+          >
+            <FolderPlus size={12} />
+          </button>
+          <button
+            type="button"
+            title="重命名或移动分组"
+            aria-label={`重命名分组：${node.fullPath}`}
+            className="p-1 rounded-[2px] cursor-pointer hover:bg-[var(--tf-hover)]"
+            style={{ color: "var(--tf-muted)" }}
+            onClick={(e) => {
+              e.stopPropagation();
+              editGroup(node.fullPath, total);
+            }}
+          >
+            <Pencil size={12} />
+          </button>
+        </div>
       </div>
     );
   };
@@ -260,25 +377,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
         {!favorites.length && !groups.length && <div className="px-2 py-1 text-xs" style={{color:"var(--tf-muted)"}}>拖入文件或文件夹即可收藏</div>}
         {favorites.filter(f => !f.group).map(renderFavorite)}
-        {groups.map(([name,members]) => (
-          <div className="relative rounded my-1" key={name} data-favorite-group={name} style={targetStyle(name)}>
-            <details open>
-              <summary className="cursor-pointer truncate pl-2 pr-8 py-1 text-xs" style={{color:"var(--tf-muted)"}}
-                title={name} onDoubleClick={() => editGroup(name, members.length)}
-                onContextMenu={e => {e.preventDefault(); editGroup(name,members.length);}}>
-                {name} · {members.length}
-              </summary>
-              {members.map(renderFavorite)}
-              {!members.length && <div className="pl-5 py-2 text-xs" style={{color:"var(--tf-muted)"}}>拖到此处加入分组</div>}
-            </details>
-            <button type="button" title="重命名分组" aria-label={`重命名分组：${name}`}
-              className="absolute top-0 right-1 p-1.5 rounded cursor-pointer hover:bg-[var(--tf-hover)]"
-              style={{color:"var(--tf-muted)"}} onClick={() => editGroup(name, members.length)}>
-              <Pencil size={13}/>
-            </button>
-          </div>
-        ))}
-        {groupEdit && <ModalShell title={groupEdit.name === null ? "新建分组" : "重命名分组"} onClose={() => !saving && setGroupEdit(null)}>
+        {groupTree.map((node) => renderGroupNode(node, 0))}
+        {groupEdit && <ModalShell title={groupEdit.name === null ? "新建分组" : "重命名 / 移动分组"} onClose={() => !saving && setGroupEdit(null)}>
           <form className="space-y-3" onSubmit={async e => {
             e.preventDefault();
             if (saving) return;
@@ -292,10 +392,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               setSaving(false);
             }
           }}>
-            {groupEdit.name !== null && <p className="break-all">「{groupEdit.name}」中的 {groupEdit.count} 个收藏将一起更改分组。</p>}
-            <label className="block">分组名称
-              <input className="tf-field" autoFocus required disabled={saving} placeholder="输入新分组名称"
-                value={groupEdit.draft} onFocus={e => e.target.select()}
+            {groupEdit.name !== null && <p className="break-all">「{groupEdit.name}」及其子分组中的 {groupEdit.count} 个收藏将一起更新。</p>}
+            <label className="block">分组路径（用 <code>/</code> 分隔多级）
+              <input className="tf-field" autoFocus required disabled={saving} placeholder="例如：工作/账号信息"
+                value={groupEdit.draft} onFocus={e => {
+                  if (groupEdit.name !== null) e.target.select();
+                }}
                 onChange={e => { setGroupError(""); setGroupEdit({...groupEdit, draft: e.target.value}); }} />
             </label>
             {groupError && <p role="alert" style={{color:"var(--tf-danger)"}}>{groupError}</p>}

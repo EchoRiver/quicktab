@@ -641,6 +641,11 @@ export const useStore = create<AppStore>((set, get) => ({
 
   addFavorites: (paths, group = "", filePaths) => {
     if (!paths.length) return get().showToast("没有可收藏的项目");
+    const normGroup = group
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join("/");
     const favorites = [...get().favorites];
     let changed = 0;
     for (const raw of paths) {
@@ -651,47 +656,121 @@ export const useStore = create<AppStore>((set, get) => ({
         favorites.push({
           path,
           label: getDirTitle(path),
-          group,
+          group: normGroup,
           ...(isFile ? { isFile: true } : {}),
         });
       } else {
-        if ((favorites[i].group || "") === group && (isFile === undefined || !!favorites[i].isFile === isFile)) {
+        if ((favorites[i].group || "") === normGroup && (isFile === undefined || !!favorites[i].isFile === isFile)) {
           continue;
         }
         favorites[i] = {
           ...favorites[i],
-          group,
+          group: normGroup,
           ...(isFile !== undefined ? { isFile } : {}),
         };
       }
       changed++;
     }
     if (!changed) return get().showToast("已在该位置收藏");
+    // Ensure intermediate ancestor groups exist
+    const existingGroups = new Set(get().settings.favoriteGroups || []);
+    if (normGroup) {
+      const parts = normGroup.split("/");
+      let acc = "";
+      for (const p of parts) {
+        acc = acc ? `${acc}/${p}` : p;
+        existingGroups.add(acc);
+      }
+    }
     set({ favorites });
     get().persistFavorites();
-    get().showToast(`已将 ${changed} 项加入${group ? "「" + group + "」" : "收藏夹"}`, "success");
+    get().updateSettings({ favoriteGroups: Array.from(existingGroups) });
+    get().showToast(`已将 ${changed} 项加入${normGroup ? "「" + normGroup + "」" : "收藏夹"}`, "success");
   },
 
   removeFavoriteGroup: (name) => {
-    const favorites = get().favorites.map(f => f.group === name ? { ...f, group: "" } : f);
+    const target = name.trim();
+    const parts = target.split("/");
+    const parent = parts.length > 1 ? parts.slice(0, -1).join("/") : "";
+    const prefix = `${target}/`;
+
+    const remap = (g: string) => {
+      if (g === target) return parent;
+      if (g.startsWith(prefix)) {
+        const rest = g.slice(prefix.length);
+        return parent ? `${parent}/${rest}` : rest;
+      }
+      return g;
+    };
+
+    const favorites = get().favorites.map((f) => ({
+      ...f,
+      group: f.group ? remap(f.group) : "",
+    }));
+    const nextGroups = Array.from(
+      new Set(
+        (get().settings.favoriteGroups || [])
+          .filter((g) => g !== target)
+          .map(remap)
+          .filter(Boolean)
+      )
+    );
     set({ favorites });
     get().persistFavorites();
-    get().updateSettings({ favoriteGroups: (get().settings.favoriteGroups || []).filter(g => g !== name) });
+    get().updateSettings({ favoriteGroups: nextGroups });
   },
 
   renameFavoriteGroup: async (current, next) => {
-    const name = next.trim();
+    const name = next
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join("/");
     if (!name || name === "未分组") throw new Error("请输入新的分组名称");
     if (current === name) return;
+    if (current && name.startsWith(`${current}/`)) {
+      throw new Error("不能移动到自己的子分组下");
+    }
+
     const members = get().favorites;
     const groups = get().settings.favoriteGroups || [];
-    if (groups.includes(name) || members.some(f => f.group === name)) throw new Error("该分组已存在，请换一个名称");
+    const allKnown = new Set([...groups, ...members.map((f) => f.group || "").filter(Boolean)]);
+    if (allKnown.has(name)) throw new Error("该分组已存在，请换一个名称");
+
+    const addAncestors = (setRef: Set<string>, g: string) => {
+      const parts = g.split("/");
+      let acc = "";
+      for (const p of parts) {
+        acc = acc ? `${acc}/${p}` : p;
+        setRef.add(acc);
+      }
+    };
+
     if (current !== null) {
-      const favorites = members.map(f => (f.group || "") === current ? { ...f, group: name } : f);
+      const prefix = `${current}/`;
+      const remap = (g: string) => {
+        if (g === current) return name;
+        if (g.startsWith(prefix)) return `${name}/${g.slice(prefix.length)}`;
+        return g;
+      };
+      const favorites = members.map((f) => ({
+        ...f,
+        group: f.group ? remap(f.group) : "",
+      }));
+      const nextGroupSet = new Set<string>();
+      for (const g of groups) {
+        const mapped = remap(g);
+        if (mapped) addAncestors(nextGroupSet, mapped);
+      }
+      addAncestors(nextGroupSet, name);
       await api.saveAppJson("favorites.json", JSON.stringify(favorites));
       set({ favorites });
+      get().updateSettings({ favoriteGroups: Array.from(nextGroupSet) });
+    } else {
+      const nextGroupSet = new Set(groups);
+      addAncestors(nextGroupSet, name);
+      get().updateSettings({ favoriteGroups: Array.from(nextGroupSet) });
     }
-    get().updateSettings({ favoriteGroups: [...groups.filter(g => g !== current), name] });
   },
 
   renameWorkspace: (id, name) => {
