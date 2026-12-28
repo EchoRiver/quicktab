@@ -28,6 +28,7 @@ import { api } from "../api";
 import { useStore } from "../store";
 import type { FileEntry, GitStatusInfo, PaneId, SortField } from "../types";
 import {
+  favoriteTarget,
   formatBytes,
   formatDate,
   generateId,
@@ -176,9 +177,14 @@ export const FilePane: React.FC<FilePaneProps> = ({
       if (started) endPointerDrag();
     };
 
+    const hasFolders = entry.isDir || (paths.length > 1 && selectedEntries.some(item => item.isDir));
     const hitTestTarget = (x: number, y: number) => {
       const el = document.elementFromPoint(x, y) as HTMLElement | null;
       if (!el) return null;
+      const group = favoriteTarget(x, y);
+      if (group !== undefined && (hasFolders || !el.closest("[data-drop-dir]"))) {
+        return { kind: "favorite" as const, group };
+      }
       if (el.closest("[data-drop-trash]")) {
         return { kind: "trash" as const };
       }
@@ -215,7 +221,11 @@ export const FilePane: React.FC<FilePaneProps> = ({
       }, 80);
 
       const target = hitTestTarget(ue.clientX, ue.clientY);
-      if (target?.kind === "new-tab") {
+      if (target?.kind === "favorite") {
+        endPointerDrag();
+        const dirs = new Set(entries.filter(item => item.isDir).map(item => item.path));
+        useStore.getState().addFavorites(paths.filter(path => dirs.has(path)), target.group);
+      } else if (target?.kind === "new-tab") {
         endPointerDrag();
         const dirs: string[] = [];
         for (const p of paths) {
@@ -606,16 +616,21 @@ export const FilePane: React.FC<FilePaneProps> = ({
             "无扩展名文件名"
           );
         break;
+      case "folderColor":
+        if (target?.isDir && typeof payload === "string") useStore.getState().setFolderColor(target.path, payload);
+        break;
       case "pinTop":
-        if (target?.isDir && typeof payload === "string") {
-          pinFolder(target.path, payload, true, false);
+        if (target?.isDir) {
+          const existing = pinnedFolders[target.path.toLowerCase()];
+          if (existing?.pinTopBar) unpinFolder(target.path, "top");
+          else pinFolder(target.path, existing?.color || "", true, false);
         }
         break;
       case "pinInDir":
         if (target?.isDir) {
           const existing = pinnedFolders[target.path.toLowerCase()];
           if (existing?.pinInDir) unpinFolder(target.path, "dir");
-          else pinFolder(target.path, (payload as string) || "#F59E0B", false, true);
+          else pinFolder(target.path, existing?.color || "", false, true);
         }
         break;
       case "unpinAll":
@@ -921,6 +936,10 @@ export const FilePane: React.FC<FilePaneProps> = ({
               <div
                 key={t.id}
                 onClick={() => selectTab(t.id, "right")}
+                onDoubleClick={e => {
+                  e.stopPropagation();
+                  if (!(e.target as HTMLElement).closest("button")) closeTab(t.id, "right");
+                }}
                 className="flex items-center gap-1 px-2 py-1 rounded-t cursor-pointer"
                 style={{
                   background: active ? "var(--tf-surface)" : "transparent",
@@ -1414,7 +1433,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                         {pinInfo?.pinInDir && (
                           <Pin
                             size={11}
-                            color={pinInfo.color}
+                            color={pinInfo.color || "var(--tf-folder)"}
                             className="shrink-0 opacity-90"
                           />
                         )}

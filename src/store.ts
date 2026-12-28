@@ -50,6 +50,7 @@ interface AppStore {
     | { kind: "new-tab"; pane: PaneId }
     | { kind: "dir"; path: string }
     | { kind: "trash" }
+    | { kind: "favorite"; group: string }
     | null;
   undoStack: UndoItem[];
   lastVisitedChild: Record<string, string>; // parentPath -> childPath to highlight on Back/Up
@@ -87,8 +88,12 @@ interface AppStore {
 
   toggleTabPin: (id: string, pane: PaneId) => void;
   editFavorite: (path: string, label: string, group: string) => void;
+  addFavorites: (paths: string[], group?: string) => void;
+  removeFavoriteGroup: (name: string) => void;
+  renameFavoriteGroup: (current: string | null, next: string) => Promise<void>;
   renameWorkspace: (id: string, name: string) => void;
   toggleFavorite: (path: string) => void;
+  setFolderColor: (path: string, color: string) => void;
   pinFolder: (path: string, color: string, pinTopBar: boolean, pinInDir: boolean) => void;
   unpinFolder: (path: string, scope: "top" | "dir" | "all") => void;
 
@@ -100,13 +105,7 @@ interface AppStore {
   setClipboard: (clip: ClipboardState | null) => void;
   setDraggingPaths: (paths: string[]) => void;
   setDragCursor: (cursor: { x: number; y: number } | null) => void;
-  setDragHoverTarget: (
-    target:
-      | { kind: "new-tab"; pane: PaneId }
-      | { kind: "dir"; path: string }
-      | { kind: "trash" }
-      | null
-  ) => void;
+  setDragHoverTarget: (target: AppStore["dragHoverTarget"]) => void;
   endPointerDrag: () => void;
   pushUndo: (item: UndoItem) => void;
   popUndo: () => UndoItem | undefined;
@@ -164,6 +163,16 @@ export const useStore = create<AppStore>((set, get) => ({
       if (wsRaw) updates.workspaces = JSON.parse(wsRaw);
       if (setRaw) updates.settings = { ...get().settings, ...JSON.parse(setRaw) };
 
+      // Older sessions stored group names only on their member folders.
+      const previousGroupCount = updates.settings?.favoriteGroups?.length || 0;
+      const groupNames = new Set(updates.settings?.favoriteGroups || []);
+      for (const favorite of updates.favorites || []) {
+        if (favorite.group) groupNames.add(favorite.group);
+      }
+      if (groupNames.size) {
+        updates.settings = { ...get().settings, ...updates.settings, favoriteGroups: [...groupNames] };
+      }
+
       if (sessRaw) {
         const s = JSON.parse(sessRaw);
         if (Array.isArray(s.leftTabs) && s.leftTabs.length > 0) {
@@ -186,6 +195,9 @@ export const useStore = create<AppStore>((set, get) => ({
       }
 
       set(updates);
+      if (groupNames.size > previousGroupCount) {
+        get().persistSettings();
+      }
     } catch {
       const t1 = makeTab(fallbackPath);
       const t2 = makeTab(fallbackPath);
@@ -590,6 +602,53 @@ export const useStore = create<AppStore>((set, get) => ({
     set({ favorites: get().favorites.map(f => f.path === path
       ? { ...f, label: label.trim() || getDirTitle(path), group: group.trim() } : f) });
     get().persistFavorites();
+    const groups = get().settings.favoriteGroups || [];
+    if (group.trim() && !groups.includes(group.trim())) {
+      get().updateSettings({ favoriteGroups: [...groups, group.trim()] });
+    }
+  },
+
+  addFavorites: (paths, group = "") => {
+    if (!paths.length) return get().showToast("请拖入文件夹，文件不会被收藏");
+    const favorites = [...get().favorites];
+    let changed = 0;
+    for (const raw of paths) {
+      const path = normalizeWinPath(raw);
+      const i = favorites.findIndex(f => isSamePath(f.path, path));
+      if (i < 0) {
+        favorites.push({ path, label: getDirTitle(path), group });
+      } else {
+        if ((favorites[i].group || "") === group) continue;
+        favorites[i] = { ...favorites[i], group };
+      }
+      changed++;
+    }
+    if (!changed) return get().showToast("已在该位置收藏");
+    set({ favorites });
+    get().persistFavorites();
+    get().showToast(`已将 ${changed} 个文件夹加入${group ? "「" + group + "」" : "收藏夹"}`, "success");
+  },
+
+  removeFavoriteGroup: (name) => {
+    const favorites = get().favorites.map(f => f.group === name ? { ...f, group: "" } : f);
+    set({ favorites });
+    get().persistFavorites();
+    get().updateSettings({ favoriteGroups: (get().settings.favoriteGroups || []).filter(g => g !== name) });
+  },
+
+  renameFavoriteGroup: async (current, next) => {
+    const name = next.trim();
+    if (!name || name === "未分组") throw new Error("请输入新的分组名称");
+    if (current === name) return;
+    const members = get().favorites;
+    const groups = get().settings.favoriteGroups || [];
+    if (groups.includes(name) || members.some(f => f.group === name)) throw new Error("该分组已存在，请换一个名称");
+    if (current !== null) {
+      const favorites = members.map(f => (f.group || "") === current ? { ...f, group: name } : f);
+      await api.saveAppJson("favorites.json", JSON.stringify(favorites));
+      set({ favorites });
+    }
+    get().updateSettings({ favoriteGroups: [...groups.filter(g => g !== current), name] });
   },
 
   renameWorkspace: (id, name) => {
@@ -608,6 +667,21 @@ export const useStore = create<AppStore>((set, get) => ({
     set({ favorites: next });
     get().persistFavorites();
     get().showToast(exists ? "已从收藏夹移除" : "已添加到收藏夹", "success");
+  },
+
+  setFolderColor: (path, color) => {
+    const normalized = normalizeWinPath(path);
+    const key = normalized.toLowerCase();
+    const map = { ...get().pinnedFolders };
+    const existing = map[key];
+    if ((existing?.color || "") === color) return;
+    if (!color && !existing?.pinTopBar && !existing?.pinInDir) delete map[key];
+    else map[key] = existing ? { ...existing, color } : {
+      path: normalized, label: getDirTitle(normalized), pinTopBar: false, pinInDir: false,
+      order: Object.keys(map).length, color
+    };
+    set({ pinnedFolders: map });
+    get().persistPinned();
   },
 
   pinFolder: (path, color, pinTopBar, pinInDir) => {
@@ -629,7 +703,7 @@ export const useStore = create<AppStore>((set, get) => ({
       },
     });
     get().persistPinned();
-    get().showToast("已固定并标记颜色", "success");
+    get().showToast("已固定文件夹", "success");
   },
 
   unpinFolder: (path, scope) => {
@@ -637,15 +711,10 @@ export const useStore = create<AppStore>((set, get) => ({
     const map = { ...get().pinnedFolders };
     const existing = map[key];
     if (!existing) return;
-    if (scope === "all") {
-      delete map[key];
-    } else if (scope === "top") {
-      if (!existing.pinInDir) delete map[key];
-      else map[key] = { ...existing, pinTopBar: false };
-    } else if (scope === "dir") {
-      if (!existing.pinTopBar) delete map[key];
-      else map[key] = { ...existing, pinInDir: false };
-    }
+    const next = { ...existing, pinTopBar: scope === "dir" && existing.pinTopBar,
+      pinInDir: scope === "top" && existing.pinInDir };
+    if (!next.color && !next.pinTopBar && !next.pinInDir) delete map[key];
+    else map[key] = next;
     set({ pinnedFolders: map });
     get().persistPinned();
     get().showToast("已取消固定", "info");

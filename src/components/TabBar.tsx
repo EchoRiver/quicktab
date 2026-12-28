@@ -395,13 +395,13 @@ export const TabBar: React.FC<TabBarProps> = ({
                   style={{
                     background: isActive ? "var(--tf-elevated)" : "transparent",
                     color: "var(--tf-text)",
-                    border: `1px solid ${isActive ? pin.color : "transparent"}`,
+                    border: `1px solid ${isActive ? pin.color || "var(--tf-folder)" : "transparent"}`,
                   }}
                 >
                   <Folder
                     size={15}
-                    fill={pin.color}
-                    color={pin.color}
+                    fill={pin.color || "var(--tf-folder)"}
+                    color={pin.color || "var(--tf-folder)"}
                     className="shrink-0"
                   />
                   <span className="max-w-[96px] truncate">{pin.label}</span>
@@ -442,6 +442,10 @@ export const TabBar: React.FC<TabBarProps> = ({
               <div
                 key={tab.id}
                 data-tab-index={idx}
+                onDoubleClick={e => {
+                  e.stopPropagation();
+                  if (!suppressTabClickRef.current && !(e.target as HTMLElement).closest("button")) closeTab(tab.id, "left");
+                }}
                 data-drop-dir={tab.path}
                 onMouseDown={(e) => beginTabPointerDrag(e, idx)}
                 onClick={() => {

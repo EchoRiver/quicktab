@@ -88,6 +88,7 @@ export interface Workspace {
 }
 
 export interface AppSettings {
+  favoriteGroups?: string[];
   theme: "system" | "dark" | "light";
   showHidden: boolean;
   defaultShell: "cmd" | "powershell" | "wt";

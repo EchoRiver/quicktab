@@ -10,6 +10,12 @@ const entries = Array.from({length:10000}, (_,i) => {
   const name = "素材-" + (i+1) + ".txt";
   return {name,path:root+"\\"+name,isDir:false,size:1024,modifiedMs:1,extension:"txt"};
 });
+if (location.search.includes("folders")) {
+  for (let i=0; i<2; i++) {
+    const name = ["项目A", "项目B"][i];
+    entries[i] = {...entries[i], name, path:root + "\\" + name, isDir:true, extension:""};
+  }
+}
 mockIPC((cmd,p) => {
   switch (cmd) {
     case "get_known_folders": return {desktop:root};

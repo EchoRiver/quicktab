@@ -68,7 +68,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   return (
     <div
       ref={ref}
-      className="fixed z-50 w-[264px] rounded-lg py-1.5 text-[13px] select-none"
+      className="fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto w-[264px] rounded-lg py-1.5 text-[13px] select-none"
       style={{
         left: menu.x,
         top: menu.y,
@@ -221,15 +221,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   className="flex items-center gap-1.5"
                   style={{ color: "var(--tf-muted)" }}
                 >
-                  <Pin size={12} /> 固定到顶部 / 标色
+                  <Pin size={12} /> 文件夹颜色
                 </span>
-                {(pinnedInfo?.pinTopBar || pinnedInfo?.pinInDir) && (
+                {pinnedInfo?.color && (
                   <button
                     className="text-xs cursor-pointer hover:underline"
                     style={{ color: "var(--tf-danger)" }}
-                    onClick={() => act("unpinAll")}
+                    onClick={() => act("folderColor", "")}
                   >
-                    取消
+                    恢复默认
                   </button>
                 )}
               </div>
@@ -237,8 +237,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 {PIN_COLORS.map((c) => (
                   <button
                     key={c.value}
-                    title={`固定到顶部（${c.name}）`}
-                    onClick={() => act("pinTop", c.value)}
+                    title={`${c.name}`}
+                    onClick={() => act("folderColor", c.value)}
                     className="w-4 h-4 rounded-full cursor-pointer transition hover:scale-125"
                     style={{
                       background: c.value,
@@ -253,7 +253,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               </div>
               <button
                 className="tf-ctx-item w-full px-3 py-1.5 flex items-center gap-2 cursor-pointer"
-                onClick={() => act("pinInDir", pinnedInfo?.color || "#F59E0B")}
+                onClick={() => act("pinTop")}
+              >
+                <Pin size={13} /> {pinnedInfo?.pinTopBar ? "取消顶部固定" : "固定到顶部"}
+              </button>
+              <button
+                className="tf-ctx-item w-full px-3 py-1.5 flex items-center gap-2 cursor-pointer"
+                onClick={() => act("pinInDir")}
               >
                 <Pin size={13} />{" "}
                 {pinnedInfo?.pinInDir ? "取消当前目录置顶" : "置顶到当前目录顶部"}

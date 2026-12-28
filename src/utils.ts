@@ -148,3 +148,8 @@ export function matchesFilter(name: string, query: string): boolean {
   }
   return false;
 }
+
+// Empty string is the favorites root. Undefined means outside the favorites UI.
+export function favoriteTarget(x: number, y: number) {
+  return document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-favorite-group]")?.dataset.favoriteGroup;
+}

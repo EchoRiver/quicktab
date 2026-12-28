@@ -16,7 +16,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { useStore } from "./store";
 import type { DriveInfo, FileEntry, KnownFolders, TransferProgress } from "./types";
-import { formatBytes, generateId } from "./utils";
+import { favoriteTarget, formatBytes, generateId } from "./utils";
 
 import { finishTransfer } from "./transfers";
 
@@ -124,14 +124,29 @@ export function App() {
         // Ignore internal HTML5 drags inside TabFiler
         if (useStore.getState().draggingPaths.length > 0) return;
 
+        const { payload } = event;
+        const group = payload.type === "leave" ? undefined : favoriteTarget(
+          payload.position.x / window.devicePixelRatio, payload.position.y / window.devicePixelRatio
+        );
         if (event.payload.type === "enter" || event.payload.type === "over") {
-          setExternalDragging(true);
+          setExternalDragging(group === undefined);
+          useStore.getState().setDragHoverTarget(group === undefined ? null : {kind:"favorite",group});
         } else if (event.payload.type === "leave") {
           setExternalDragging(false);
+          useStore.getState().setDragHoverTarget(null);
         } else if (event.payload.type === "drop") {
           setExternalDragging(false);
+          useStore.getState().setDragHoverTarget(null);
           const paths = event.payload.paths;
           if (paths && paths.length > 0) {
+            if (group !== undefined) {
+              const dirs = [];
+              for (const path of paths) {
+                if (await api.pathExists(path).catch(() => false)) dirs.push(path);
+              }
+              useStore.getState().addFavorites(dirs, group);
+              return;
+            }
             const cur = useStore.getState().getActiveTab();
             if (!cur) return;
             const jobId = generateId();
@@ -635,6 +650,9 @@ export function App() {
           </span>
           {dragHoverTarget?.kind === "new-tab" && (
             <span className="text-xs font-semibold">→ 新建标签页</span>
+          )}
+          {dragHoverTarget?.kind === "favorite" && (
+            <span>→ 收藏到 {dragHoverTarget.group || "收藏夹"}</span>
           )}
           {dragHoverTarget?.kind === "trash" && (
             <span className="text-xs font-semibold">→ 移入回收站</span>

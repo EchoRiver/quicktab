@@ -78,6 +78,23 @@ test("favorite labels, grouping and updated workspace settings survive hydration
   assert.ok(state().leftTabs[0].pinned);
 });
 
+test("rename all ungrouped favorites, reject collisions and restore after reload", async () => {
+  const state = useStore.getState;
+  useStore.setState({ favorites: [
+    {path:"C:\\project", label:"project"},
+    {path:"C:\\downloads", label:"下载", group:""},
+    {path:"C:\\media", label:"图片", group:"素材"},
+  ] });
+  await state().renameFavoriteGroup("", " 开发 ");
+  await assert.rejects(state().renameFavoriteGroup("开发", "素材"));
+  await assert.rejects(state().renameFavoriteGroup("开发", " "));
+  await state().renameFavoriteGroup("开发", "项目");
+  useStore.setState({favorites:[]});
+  await state().hydrate("C:\\");
+  assert.deepEqual(state().favorites.map(f => [f.label, f.group]),
+    [["project","项目"],["下载","项目"],["图片","素材"]]);
+});
+
 test("activity caps history and reports partial/cancelled/rejected tasks", async () => {
   for(let i=0;i<105;i++) await record("新建",String(i),Promise.resolve("x"));
   await record("移动","test",Promise.resolve({succeeded:["x"],skipped:["y"],errors:["busy"],cancelled:true}));
@@ -88,4 +105,44 @@ test("activity caps history and reports partial/cancelled/rejected tasks", async
   assert.equal(history[1].skipped,1);
   assert.equal(history[1].succeeded,1);
   assert.ok(history[1].cancelled);
+});
+
+test("dragging favorites defaults to flat, moves between groups without duplicates and preserves labels", async () => {
+  const state=useStore.getState;
+  useStore.setState({favorites:[]});
+  state().addFavorites(["D:\\project","d:\\project\\"]);
+  assert.equal(state().favorites.length,1);
+  assert.equal(state().favorites[0].group,"");
+  await state().renameFavoriteGroup(null,"开发组");
+  assert.ok(state().settings.favoriteGroups.includes("开发组"));
+  state().editFavorite("D:\\project","自定义名称","");
+  state().addFavorites(["D:\\project"],"开发组");
+  assert.equal(state().favorites.length,1);
+  assert.equal(state().favorites[0].group,"开发组");
+  state().addFavorites(["D:\\project"],"");
+  assert.equal(state().favorites[0].group,"");
+  assert.equal(state().favorites[0].label,"自定义名称");
+  state().addFavorites(["D:\\project"],"开发组");
+  state().removeFavoriteGroup("开发组");
+  assert.equal(state().favorites[0].group,"");
+  assert.ok(!state().settings.favoriteGroups.includes("开发组"));
+});
+
+test("folder colors and toolbar pins are independent", async () => {
+  const state=useStore.getState;
+  const path="d:\\project";
+  const item=()=>state().pinnedFolders[path];
+  state().setFolderColor(path,"#3B82F6");
+  assert.equal(item().pinTopBar,false);
+  assert.equal(item().pinInDir,false);
+  state().pinFolder(path,item().color,true,false);
+  state().setFolderColor(path,"");
+  assert.ok(item().pinTopBar);
+  state().setFolderColor(path,"#EC4899");
+  state().unpinFolder(path,"top");
+  await state().hydrate("D:\\");
+  assert.equal(item().color,"#EC4899");
+  assert.equal(item().pinTopBar,false);
+  state().setFolderColor(path,"");
+  assert.equal(item(),undefined);
 });
