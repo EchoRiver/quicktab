@@ -223,8 +223,8 @@ export const FilePane: React.FC<FilePaneProps> = ({
       const target = hitTestTarget(ue.clientX, ue.clientY);
       if (target?.kind === "favorite") {
         endPointerDrag();
-        const dirs = new Set(entries.filter(item => item.isDir).map(item => item.path));
-        useStore.getState().addFavorites(paths.filter(path => dirs.has(path)), target.group);
+        const filePaths = new Set(entries.filter(item => !item.isDir).map(item => item.path));
+        useStore.getState().addFavorites(paths, target.group, filePaths);
       } else if (target?.kind === "new-tab") {
         endPointerDrag();
         const dirs: string[] = [];
@@ -1038,6 +1038,32 @@ export const FilePane: React.FC<FilePaneProps> = ({
                 if (e.key === "Escape") {
                   setEditingPath(false);
                 } else if (e.key === "Enter") {
+                  const raw = pathDraft.trim().toLowerCase();
+                  if (raw === "cmd") {
+                    setEditingPath(false);
+                    await api.openTerminal(tab.path, "cmd");
+                    return;
+                  }
+                  if (raw === "powershell" || raw === "pwsh") {
+                    setEditingPath(false);
+                    await api.openTerminal(tab.path, "powershell");
+                    return;
+                  }
+                  if (raw === "wt") {
+                    setEditingPath(false);
+                    await api.openTerminal(tab.path, "wt");
+                    return;
+                  }
+                  if (raw === "code" || raw === "code .") {
+                    setEditingPath(false);
+                    await api.openInVscode(tab.path);
+                    return;
+                  }
+                  if (raw === "explorer" || raw === "explorer .") {
+                    setEditingPath(false);
+                    await api.revealInExplorer(tab.path);
+                    return;
+                  }
                   const target = normalizeWinPath(pathDraft);
                   const ok = await api.pathExists(target);
                   if (ok) {

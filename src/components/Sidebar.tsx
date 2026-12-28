@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import {
   Download,
+  File,
+  FileCode2,
+  FileImage,
   FileText,
-  Folder,
   HardDrive,
   Image,
   Monitor,
@@ -84,14 +86,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const drag = React.useRef<{x:number; y:number; active:boolean} | null>(null);
   const targetStyle = (name: string) => dragHoverTarget?.kind === "favorite" && dragHoverTarget.group === name
     ? { background: "var(--tf-accent-soft)", outline: "1px dashed var(--tf-accent)" } : {};
+  const renderFavoriteIcon = (fav: FavoriteItem, pinColor?: string) => {
+    if (!fav.isFile) return <FolderIcon size={15} color={pinColor} />;
+    const ext = fav.path.split(".").pop()?.toLowerCase() || "";
+    if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"].includes(ext)) {
+      return <FileImage size={15} className="shrink-0" style={{ color: "#10B981" }} />;
+    }
+    if (["ts", "tsx", "js", "jsx", "py", "rs", "go", "java", "c", "cpp", "cs", "json", "html", "css"].includes(ext)) {
+      return <FileCode2 size={15} className="shrink-0" style={{ color: "#0078D7" }} />;
+    }
+    if (["txt", "md", "doc", "docx", "pdf", "xls", "xlsx", "csv"].includes(ext)) {
+      return <FileText size={15} className="shrink-0" style={{ color: "#0078D7" }} />;
+    }
+    return <File size={15} className="shrink-0" style={{ color: "var(--tf-muted)" }} />;
+  };
+
   const renderFavorite = (fav: FavoriteItem) => {
-    const active = isSamePath(currentPath, fav.path);
+    const active = !fav.isFile && isSamePath(currentPath, fav.path);
     const pinColor = pinnedFolders[fav.path.toLowerCase()]?.color;
     return (
-      <div key={fav.path} data-drop-dir={fav.path}
-        className="group flex items-center gap-2 px-2.5 py-2 rounded-[10px] hover:bg-[var(--tf-hover)]"
-        style={{ background: active ? "var(--tf-accent-soft)" : undefined, color: active ? "var(--tf-accent)" : "var(--tf-text)" }}>
-        <button title={fav.path} className="flex items-center gap-2 min-w-0 flex-1 cursor-grab active:cursor-grabbing"
+      <div key={fav.path} data-drop-dir={fav.isFile ? undefined : fav.path}
+        className="group flex items-center gap-1.5 px-2 py-1 rounded-[2px] hover:bg-[var(--tf-hover)]"
+        style={{ background: active ? "var(--tf-selected)" : undefined, color: "var(--tf-text)" }}>
+        <button title={fav.isFile ? `${fav.path}\n点击直接打开文件` : fav.path} className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer"
           onPointerDown={e => {
             if (e.button !== 0) return;
             drag.current = {x:e.clientX, y:e.clientY, active:false};
@@ -112,16 +129,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (!drag.current?.active) return;
             const group = favoriteTarget(e.clientX,e.clientY);
             useStore.getState().endPointerDrag();
-            if (group !== undefined) useStore.getState().addFavorites([fav.path],group);
+            if (group !== undefined) useStore.getState().addFavorites([fav.path], group);
           }}
           onLostPointerCapture={() => {
             if (drag.current?.active) useStore.getState().endPointerDrag();
           }}
           onClick={e => {
-            if (e.detail === 0 || !drag.current?.active) handleClick(fav.path,e);
+            if (e.detail === 0 || !drag.current?.active) {
+              if (fav.isFile) {
+                api.openPath(fav.path).catch(err => showToast(String(err), "error"));
+              } else {
+                handleClick(fav.path, e);
+              }
+            }
             drag.current = null;
           }}>
-          <FolderIcon size={16} color={pinColor} />
+          {renderFavoriteIcon(fav, pinColor)}
           <span className="truncate">{fav.label}</span>
         </button>
         <button title="编辑名称、分组与颜色" className="opacity-0 group-hover:opacity-80 focus:opacity-100"
@@ -235,7 +258,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button title="新建分组" aria-label="新建分组" className="cursor-pointer p-1 hover:bg-[var(--tf-hover)] rounded"
             onClick={() => editGroup(null,0)}><FolderPlus size={15}/></button>
         </div>
-        {!favorites.length && !groups.length && <div className="px-2 py-2 text-xs" style={{color:"var(--tf-muted)"}}>拖入文件夹即可收藏</div>}
+        {!favorites.length && !groups.length && <div className="px-2 py-1 text-xs" style={{color:"var(--tf-muted)"}}>拖入文件或文件夹即可收藏</div>}
         {favorites.filter(f => !f.group).map(renderFavorite)}
         {groups.map(([name,members]) => (
           <div className="relative rounded my-1" key={name} data-favorite-group={name} style={targetStyle(name)}>

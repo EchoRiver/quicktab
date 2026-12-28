@@ -140,11 +140,12 @@ export function App() {
           const paths = event.payload.paths;
           if (paths && paths.length > 0) {
             if (group !== undefined) {
-              const dirs = [];
+              const filePaths = new Set<string>();
               for (const path of paths) {
-                if (await api.pathExists(path).catch(() => false)) dirs.push(path);
+                const isDir = await api.pathExists(path).catch(() => false);
+                if (!isDir) filePaths.add(path);
               }
-              useStore.getState().addFavorites(dirs, group);
+              useStore.getState().addFavorites(paths, group, filePaths);
               return;
             }
             const cur = useStore.getState().getActiveTab();

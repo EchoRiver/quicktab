@@ -88,7 +88,7 @@ interface AppStore {
 
   toggleTabPin: (id: string, pane: PaneId) => void;
   editFavorite: (path: string, label: string, group: string) => void;
-  addFavorites: (paths: string[], group?: string) => void;
+  addFavorites: (paths: string[], group?: string, filePaths?: Set<string>) => void;
   removeFavoriteGroup: (name: string) => void;
   renameFavoriteGroup: (current: string | null, next: string) => Promise<void>;
   renameWorkspace: (id: string, name: string) => void;
@@ -252,10 +252,41 @@ export const useStore = create<AppStore>((set, get) => ({
   setActivePane: (pane) => set({ activePane: pane }),
 
   toggleSplit: () => {
-    set((s) => ({
-      splitEnabled: !s.splitEnabled,
-      activePane: !s.splitEnabled ? s.activePane : "left",
-    }));
+    const st = get();
+    if (st.splitEnabled) {
+      set({ splitEnabled: false, activePane: "left" });
+    } else {
+      const leftTab =
+        st.leftTabs.find((t) => t.id === st.leftActiveTabId) || st.leftTabs[0];
+      const leftPath = leftTab?.path || DEFAULT_PATH;
+      const rightActive =
+        st.rightTabs.find((t) => t.id === st.rightActiveTabId) || st.rightTabs[0];
+
+      if (rightActive && !rightActive.pinned && !isSamePath(rightActive.path, leftPath)) {
+        const nextRightTabs = st.rightTabs.map((t) =>
+          t.id === rightActive.id ? { ...makeTab(leftPath), id: t.id } : t
+        );
+        set({
+          splitEnabled: true,
+          rightTabs: nextRightTabs,
+          rightActiveTabId: rightActive.id,
+        });
+      } else if (rightActive?.pinned && !isSamePath(rightActive.path, leftPath)) {
+        const existing = st.rightTabs.find((t) => isSamePath(t.path, leftPath));
+        if (existing) {
+          set({ splitEnabled: true, rightActiveTabId: existing.id });
+        } else {
+          const newTab = makeTab(leftPath);
+          set({
+            splitEnabled: true,
+            rightTabs: [...st.rightTabs, newTab],
+            rightActiveTabId: newTab.id,
+          });
+        }
+      } else {
+        set({ splitEnabled: true });
+      }
+    }
     get().persistSession();
   },
 
@@ -608,25 +639,37 @@ export const useStore = create<AppStore>((set, get) => ({
     }
   },
 
-  addFavorites: (paths, group = "") => {
-    if (!paths.length) return get().showToast("请拖入文件夹，文件不会被收藏");
+  addFavorites: (paths, group = "", filePaths) => {
+    if (!paths.length) return get().showToast("没有可收藏的项目");
     const favorites = [...get().favorites];
     let changed = 0;
     for (const raw of paths) {
       const path = normalizeWinPath(raw);
+      const isFile = filePaths ? filePaths.has(raw) || filePaths.has(path) : undefined;
       const i = favorites.findIndex(f => isSamePath(f.path, path));
       if (i < 0) {
-        favorites.push({ path, label: getDirTitle(path), group });
+        favorites.push({
+          path,
+          label: getDirTitle(path),
+          group,
+          ...(isFile ? { isFile: true } : {}),
+        });
       } else {
-        if ((favorites[i].group || "") === group) continue;
-        favorites[i] = { ...favorites[i], group };
+        if ((favorites[i].group || "") === group && (isFile === undefined || !!favorites[i].isFile === isFile)) {
+          continue;
+        }
+        favorites[i] = {
+          ...favorites[i],
+          group,
+          ...(isFile !== undefined ? { isFile } : {}),
+        };
       }
       changed++;
     }
     if (!changed) return get().showToast("已在该位置收藏");
     set({ favorites });
     get().persistFavorites();
-    get().showToast(`已将 ${changed} 个文件夹加入${group ? "「" + group + "」" : "收藏夹"}`, "success");
+    get().showToast(`已将 ${changed} 项加入${group ? "「" + group + "」" : "收藏夹"}`, "success");
   },
 
   removeFavoriteGroup: (name) => {

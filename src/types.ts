@@ -71,6 +71,7 @@ export interface FavoriteItem {
   group?: string;
   path: string;
   label: string;
+  isFile?: boolean;
 }
 
 export interface Workspace {
