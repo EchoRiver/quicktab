@@ -747,15 +747,15 @@ export const useStore = create<AppStore>((set, get) => ({
     };
 
     if (current !== null) {
-      const prefix = `${current}/`;
+      const prefix = current ? `${current}/` : null;
       const remap = (g: string) => {
         if (g === current) return name;
-        if (g.startsWith(prefix)) return `${name}/${g.slice(prefix.length)}`;
+        if (prefix && g.startsWith(prefix)) return `${name}/${g.slice(prefix.length)}`;
         return g;
       };
       const favorites = members.map((f) => ({
         ...f,
-        group: f.group ? remap(f.group) : "",
+        group: remap(f.group || ""),
       }));
       const nextGroupSet = new Set<string>();
       for (const g of groups) {
