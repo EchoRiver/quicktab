@@ -1,6 +1,6 @@
 [package]
 name = "tabfiler"
-version = "0.2.6"
+version = "0.2.7"
 description = "Lightweight, blazing-fast multi-tab Windows file manager"
 authors = ["TabFiler"]
 edition = "2021"

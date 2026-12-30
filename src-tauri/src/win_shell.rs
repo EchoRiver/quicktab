@@ -1,6 +1,7 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::core::{Interface, PCSTR, PCWSTR};
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
@@ -8,79 +9,128 @@ use windows::Win32::UI::Shell::{
     CMINVOKECOMMANDINFO,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreatePopupMenu, DestroyMenu, GetCursorPos, SetForegroundWindow, TrackPopupMenuEx,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    CreatePopupMenu, DestroyMenu, GetCursorPos, PostMessageW, SetForegroundWindow,
+    TrackPopupMenuEx, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_NULL,
 };
+
+extern "system" {
+    fn ReleaseCapture() -> i32;
+}
+
+const CMIC_MASK_ASYNCOK: u32 = 0x0010_0000;
+static NATIVE_MENU_OPEN: AtomicBool = AtomicBool::new(false);
+
+struct MenuOpenGuard;
+impl Drop for MenuOpenGuard {
+    fn drop(&mut self) {
+        NATIVE_MENU_OPEN.store(false, Ordering::Release);
+    }
+}
 
 fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+fn same_parent_paths(paths: Vec<String>) -> Vec<String> {
+    let mut iter = paths.into_iter().filter(|p| Path::new(p).exists());
+    let Some(first) = iter.next() else {
+        return Vec::new();
+    };
+    let first_parent = Path::new(&first)
+        .parent()
+        .map(|p| p.to_string_lossy().to_lowercase());
+    let mut result = vec![first];
+    if let Some(target_parent) = first_parent {
+        for p in iter {
+            let parent = Path::new(&p)
+                .parent()
+                .map(|x| x.to_string_lossy().to_lowercase());
+            if parent.as_deref() == Some(target_parent.as_str()) {
+                result.push(p);
+            }
+        }
+    }
+    result
+}
+
 /// Pops up the native Windows Shell IContextMenu at the current cursor position
 /// for one or multiple file/folder paths (triggered via Shift + Right-Click).
-/// Runs on the main UI thread that owns the HWND to prevent foreign-thread popup glitches.
+/// Runs on the main UI thread with re-entrancy guard, ReleaseCapture, WM_NULL
+/// dismissal message, and CMIC_MASK_ASYNCOK to prevent deadlocks/freezes.
 #[tauri::command]
 pub fn show_native_context_menu(
     window: tauri::Window,
     path: String,
     paths: Option<Vec<String>>,
 ) -> Result<(), String> {
+    // Prevent stacked modal TrackPopupMenuEx loops on rapid Shift+Right-Click
+    if NATIVE_MENU_OPEN
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Ok(());
+    }
+
     let raw_list = match paths {
         Some(list) if !list.is_empty() => list,
         _ => vec![path],
     };
-    let valid_paths: Vec<String> = raw_list
-        .into_iter()
-        .filter(|p| Path::new(p).exists())
-        .collect();
+    // IShellFolder::GetUIObjectOf requires all child PIDLs to share the same parent folder
+    let valid_paths = same_parent_paths(raw_list);
     if valid_paths.is_empty() {
+        NATIVE_MENU_OPEN.store(false, Ordering::Release);
         return Err("路径不存在".to_string());
     }
-    let hwnd_raw = window
-        .hwnd()
-        .map_err(|e| format!("获取窗口句柄失败: {e}"))?
-        .0 as isize;
+    let hwnd_raw = match window.hwnd() {
+        Ok(h) => h.0 as isize,
+        Err(e) => {
+            NATIVE_MENU_OPEN.store(false, Ordering::Release);
+            return Err(format!("获取窗口句柄失败: {e}"));
+        }
+    };
 
-    window
-        .run_on_main_thread(move || unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+    let scheduled = window.run_on_main_thread(move || unsafe {
+        let _guard = MenuOpenGuard;
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
 
-            let mut full_pidls: Vec<*mut ITEMIDLIST> = Vec::new();
-            let mut child_pidls: Vec<*const ITEMIDLIST> = Vec::new();
-            let mut parent_folder: Option<IShellFolder> = None;
+        let mut full_pidls: Vec<*mut ITEMIDLIST> = Vec::new();
+        let mut child_pidls: Vec<*const ITEMIDLIST> = Vec::new();
+        let mut parent_folder: Option<IShellFolder> = None;
 
-            for (i, p) in valid_paths.iter().enumerate() {
-                let wide = to_wide(p);
-                let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
-                if SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &mut pidl, 0, None).is_err()
-                    || pidl.is_null()
-                {
-                    continue;
-                }
-                let mut child_pidl: *mut ITEMIDLIST = std::ptr::null_mut();
-                if let Ok(folder) = SHBindToParent::<IShellFolder>(pidl, Some(&mut child_pidl)) {
-                    if i == 0 || parent_folder.is_none() {
-                        parent_folder = Some(folder);
-                    }
-                    child_pidls.push(child_pidl as *const ITEMIDLIST);
-                    full_pidls.push(pidl);
-                } else {
-                    windows::Win32::UI::Shell::ILFree(Some(pidl));
-                }
+        for (i, p) in valid_paths.iter().enumerate() {
+            let wide = to_wide(p);
+            let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
+            if SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &mut pidl, 0, None).is_err()
+                || pidl.is_null()
+            {
+                continue;
             }
+            let mut child_pidl: *mut ITEMIDLIST = std::ptr::null_mut();
+            if let Ok(folder) = SHBindToParent::<IShellFolder>(pidl, Some(&mut child_pidl)) {
+                if i == 0 || parent_folder.is_none() {
+                    parent_folder = Some(folder);
+                }
+                child_pidls.push(child_pidl as *const ITEMIDLIST);
+                full_pidls.push(pidl);
+            } else {
+                windows::Win32::UI::Shell::ILFree(Some(pidl));
+            }
+        }
 
-            if let (Some(folder), false) = (parent_folder, child_pidls.is_empty()) {
-                if let Ok(ctx_menu) =
-                    folder.GetUIObjectOf::<_, IContextMenu>(hwnd, &child_pidls, None)
-                {
-                    if let Ok(hmenu) = CreatePopupMenu() {
-                        if ctx_menu
-                            .QueryContextMenu(hmenu, 0, 1, 0x7FFF, CMF_NORMAL)
-                            .is_ok()
-                        {
-                            let mut pt = POINT { x: 0, y: 0 };
-                            let _ = GetCursorPos(&mut pt);
+        if let (Some(folder), false) = (parent_folder, child_pidls.is_empty()) {
+            if let Ok(ctx_menu) =
+                folder.GetUIObjectOf::<_, IContextMenu>(hwnd, &child_pidls, None)
+            {
+                if let Ok(hmenu) = CreatePopupMenu() {
+                    if ctx_menu
+                        .QueryContextMenu(hmenu, 0, 1, 0x7FFF, CMF_NORMAL)
+                        .is_ok()
+                    {
+                        let mut pt = POINT { x: 0, y: 0 };
+                        if GetCursorPos(&mut pt).is_ok() {
+                            // Release any WebView2 mouse capture before opening modal popup menu
+                            let _ = ReleaseCapture();
                             let _ = SetForegroundWindow(hwnd);
                             let cmd = TrackPopupMenuEx(
                                 hmenu,
@@ -90,11 +140,13 @@ pub fn show_native_context_menu(
                                 hwnd,
                                 None,
                             );
+                            // Required Win32 message after TrackPopupMenuEx so menu dismisses cleanly
+                            let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
                             if cmd.0 > 0 {
                                 let verb = (cmd.0 - 1) as usize;
                                 let info = CMINVOKECOMMANDINFO {
                                     cbSize: std::mem::size_of::<CMINVOKECOMMANDINFO>() as u32,
-                                    fMask: 0,
+                                    fMask: CMIC_MASK_ASYNCOK,
                                     hwnd,
                                     lpVerb: PCSTR(verb as *const u8),
                                     lpParameters: PCSTR::null(),
@@ -106,16 +158,21 @@ pub fn show_native_context_menu(
                                 let _ = ctx_menu.InvokeCommand(&info);
                             }
                         }
-                        let _ = DestroyMenu(hmenu);
                     }
+                    let _ = DestroyMenu(hmenu);
                 }
             }
+        }
 
-            for pidl in full_pidls {
-                windows::Win32::UI::Shell::ILFree(Some(pidl));
-            }
-        })
-        .map_err(|e| format!("弹出系统菜单失败: {e}"))?;
+        for pidl in full_pidls {
+            windows::Win32::UI::Shell::ILFree(Some(pidl));
+        }
+    });
+
+    if let Err(e) = scheduled {
+        NATIVE_MENU_OPEN.store(false, Ordering::Release);
+        return Err(format!("弹出系统菜单失败: {e}"));
+    }
 
     Ok(())
 }
