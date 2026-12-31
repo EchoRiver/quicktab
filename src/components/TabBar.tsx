@@ -6,6 +6,8 @@ import {
   Pin,
   Folder,
   FolderKanban,
+  Link2,
+  Monitor,
   Moon,
   Plus,
   Settings,
@@ -33,6 +35,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 }) => {
   const {
     leftTabs,
+    rightTabs,
     leftActiveTabId,
     activePane,
     pinnedFolders,
@@ -252,11 +255,6 @@ export const TabBar: React.FC<TabBarProps> = ({
     dropNewTab ||
     (dragHoverTarget?.kind === "new-tab" && dragHoverTarget.pane === "left");
 
-  const isDark =
-    settings.theme === "dark" ||
-    (settings.theme === "system" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches);
-
   return (
     <div
       className="flex items-center justify-between pl-2 h-9 gap-1 shrink-0 select-none relative"
@@ -288,14 +286,15 @@ export const TabBar: React.FC<TabBarProps> = ({
                   data-drop-dir={pin.path}
                   title={`${pin.label} (${pin.path})\n左键切换，右键改色/取消固定`}
                   onClick={(e) => {
-                    if (e.ctrlKey) addTab(pin.path, activePane, true);
-                    else {
-                      const existing = leftTabs.find((t) =>
-                        isSamePath(t.path, pin.path)
-                      );
-                      if (existing) selectTab(existing.id, "left");
-                      else navigate(pin.path, activePane);
+                    if (e.ctrlKey || e.metaKey) {
+                      addTab(pin.path, activePane, false);
+                      return;
                     }
+                    // Only reuse a tab in the pane the user is actually working in.
+                    const paneTabs = activePane === "left" ? leftTabs : rightTabs;
+                    const existing = paneTabs.find((t) => isSamePath(t.path, pin.path));
+                    if (existing) selectTab(existing.id, activePane);
+                    else navigate(pin.path, activePane);
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();
@@ -323,7 +322,6 @@ export const TabBar: React.FC<TabBarProps> = ({
 
         {/* Pill Tabs */}
         <div
-          data-drop-new-tab="left"
           data-tauri-drag-region={draggingPaths.length === 0 ? true : undefined}
           className="flex items-center gap-2 min-w-0 flex-1 h-full"
           onDragOver={(e) => {
@@ -343,6 +341,7 @@ export const TabBar: React.FC<TabBarProps> = ({
             const isActive = tab.id === leftActiveTabId;
             const isDropHover =
               hoverTabId === tab.id ||
+              (dragHoverTarget?.kind === "tab" && dragHoverTarget.tabId === tab.id) ||
               (dragHoverTarget?.kind === "dir" &&
                 isSamePath(dragHoverTarget.path, tab.path));
             const isTabReorderTarget =
@@ -352,9 +351,12 @@ export const TabBar: React.FC<TabBarProps> = ({
               <div
                 key={tab.id}
                 data-tab-index={idx}
+                data-tab-switch={tab.id}
+                data-tab-pane="left"
+                data-tab-path={tab.path}
                 onDoubleClick={e => {
                   e.stopPropagation();
-                  if (!suppressTabClickRef.current && !(e.target as HTMLElement).closest("button")) closeTab(tab.id, "left");
+                  if (settings.doubleClickCloseTab && !suppressTabClickRef.current && !(e.target as HTMLElement).closest("button")) closeTab(tab.id, "left");
                 }}
                 data-drop-dir={tab.path}
                 onMouseDown={(e) => beginTabPointerDrag(e, idx)}
@@ -460,6 +462,24 @@ export const TabBar: React.FC<TabBarProps> = ({
               <span className="text-xs pr-1 whitespace-nowrap">松开新建</span>
             )}
           </button>
+          {/* Blank strip area: drag window or drop folders/files here to open new tabs */}
+          <div
+            data-drop-new-tab="left"
+            data-tauri-drag-region={draggingPaths.length === 0 ? true : undefined}
+            className="flex-1 h-full min-w-4"
+            onDragOver={(e) => {
+              if (dragTabIndex === null && hasDraggedFiles(e)) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                if (!dropNewTab) setDropNewTab(true);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+              setDropNewTab(false);
+            }}
+            onDrop={(e) => void handleDropNewTabs(e, "left")}
+          />
         </div>
       </div>
 
@@ -479,6 +499,21 @@ export const TabBar: React.FC<TabBarProps> = ({
             <span className="hidden sm:inline">分屏</span>
           </button>
 
+          {splitEnabled && (
+            <button
+              onClick={() => updateSettings({ syncBrowse: !settings.syncBrowse })}
+              title={settings.syncBrowse ? "同步浏览已开启：两栏跟随同一目录（点击关闭）" : "同步浏览：两栏跟随同一目录"}
+              aria-pressed={!!settings.syncBrowse}
+              className="flex items-center gap-1 px-2 py-1 rounded-[4px] text-[12.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
+              style={{
+                color: settings.syncBrowse ? "var(--tf-accent)" : "var(--tf-muted)",
+                background: settings.syncBrowse ? "var(--tf-accent-soft)" : "transparent",
+              }}
+            >
+              <Link2 size={14} />
+              <span className="hidden sm:inline">同步</span>
+            </button>
+          )}
           <button title="任务中心 · 文件操作历史" aria-label="任务中心" onClick={onOpenTasks}
             style={{color:"var(--tf-muted)"}} className="p-1.5 rounded-[2px] cursor-pointer hover:bg-[var(--tf-hover)]">
             <ListChecks size={15} />
@@ -494,14 +529,31 @@ export const TabBar: React.FC<TabBarProps> = ({
           </button>
 
           <button
-            onClick={() =>
-              updateSettings({ theme: isDark ? "light" : "dark" })
-            }
-            title={isDark ? "切换浅色模式" : "切换深色模式"}
-            className="p-1.5 rounded-[2px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
+            onClick={() => {
+              const next =
+                settings.theme === "system"
+                  ? "light"
+                  : settings.theme === "light"
+                    ? "dark"
+                    : "system";
+              updateSettings({ theme: next });
+            }}
+            title={`外观主题：${
+              settings.theme === "system" ? "跟随系统" : settings.theme === "light" ? "浅色" : "深色"
+            }（点击切换为${
+              settings.theme === "system" ? "浅色" : settings.theme === "light" ? "深色" : "跟随系统"
+            }）`}
+            aria-label="切换外观主题"
+            className="p-1.5 rounded-md transition cursor-pointer hover:bg-[var(--tf-hover)]"
             style={{ color: "var(--tf-muted)" }}
           >
-            {isDark ? <Sun size={14} /> : <Moon size={14} />}
+            {settings.theme === "system" ? (
+              <Monitor size={15} />
+            ) : settings.theme === "light" ? (
+              <Sun size={15} />
+            ) : (
+              <Moon size={15} />
+            )}
           </button>
 
           <button
@@ -693,7 +745,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               setPinMenu(null);
             }}
           >
-            取消顶部固定
+            取消顶栏固定
           </button>
         </div>
       )}

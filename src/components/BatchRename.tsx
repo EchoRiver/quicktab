@@ -61,6 +61,17 @@ export function BatchRename({ items, all, close, refresh }: Props) {
           <select aria-label="编号位数" disabled={!rules.numbered} value={rules.digits} onChange={e => update({digits:Number(e.target.value)})}>
             {[1,2,3,4,5,6].map(n => <option key={n} value={n}>{n} 位</option>)}
           </select>
+          <select aria-label="字母大小写" value={rules.caseMode} onChange={e => update({caseMode: e.target.value as typeof rules.caseMode})}>
+            <option value="keep">保持大小写</option>
+            <option value="lower">转为小写</option>
+            <option value="upper">转为大写</option>
+          </select>
+        </div>
+        <div className="flex items-center gap-3 text-xs" style={{ color: "var(--tf-muted)" }}>
+          <label className="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" checked={rules.regex} onChange={e => update({ regex: e.target.checked })} />
+            查找文本按正则表达式（替换支持 $1、$2 分组）
+          </label>
         </div>
         <div style={{color:"var(--tf-muted)"}}>按当前显示顺序编号，保留文件扩展名</div>
         <div className="max-h-40 overflow-auto">

@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api";
+import { confirmDialog } from "../dialogs";
 import { useStore } from "../store";
 import { FolderIcon } from "./FolderIcon";
 import type { TrashEntry } from "../types";
@@ -51,6 +52,17 @@ export const RecycleBinModal: React.FC<RecycleBinModalProps> = ({
   useEffect(() => {
     void loadItems();
   }, [loadItems]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -96,6 +108,18 @@ export const RecycleBinModal: React.FC<RecycleBinModalProps> = ({
 
   const handlePurge = async (ids: string[]) => {
     if (ids.length === 0 || busy) return;
+    const names = items.filter((it) => ids.includes(it.id)).map((it) => it.name);
+    const ok = await confirmDialog({
+      title: "永久删除",
+      message:
+        ids.length === 1
+          ? `确定永久删除「${names[0] ?? "该项目"}」吗？此操作无法恢复。`
+          : `确定永久删除选中的 ${ids.length} 项吗？此操作无法恢复。`,
+      detail: names.slice(0, 6).join("、") + (names.length > 6 ? ` 等 ${names.length} 项` : ""),
+      confirmLabel: "永久删除",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const count = await api.purgeTrash(ids);
@@ -127,6 +151,9 @@ export const RecycleBinModal: React.FC<RecycleBinModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="回收站"
       className="fixed inset-0 z-50 flex items-center justify-center p-5"
       onClick={onClose}
     >

@@ -6,6 +6,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
 import { useStore } from "../store";
 import { api } from "../api";
+import { confirmDialog } from "../dialogs";
 
 interface ModalShellProps {
   title: string;
@@ -112,7 +113,16 @@ export const WorkspacesModal: React.FC<{ onClose: () => void }> = ({
               <div
                 key={ws.id}
                 className="tf-ctx-item flex items-center justify-between px-3 py-2 rounded-md cursor-pointer"
-                onClick={() => {
+                onClick={async () => {
+                  const ok = await confirmDialog({
+                    title: "切换工作区",
+                    message: `切换到「${ws.name}」将用其保存的标签页与分屏布局替换当前界面。`,
+                    detail: `包含 ${ws.leftTabs.length + (ws.splitEnabled ? ws.rightTabs.length : 0)} 个标签页${
+                      ws.splitEnabled ? "，左右分屏" : ""
+                    }`,
+                    confirmLabel: "切换",
+                  });
+                  if (!ok) return;
                   applyWorkspace(ws);
                   onClose();
                 }}
@@ -139,14 +149,25 @@ export const WorkspacesModal: React.FC<{ onClose: () => void }> = ({
                   setEditing(editing === ws.id ? "" : ws.id);
                   setDraft(ws.name);
                 }}>{editing === ws.id ? "取消" : "改名"}</button>
-                <button className="px-2" title="用当前标签和分屏更新快照" onClick={e => {
+                <button className="px-2" title="用当前标签和分屏更新快照" onClick={async e => {
                   e.stopPropagation();
-                  if (window.confirm(`用当前布局更新「${ws.name}」？`)) saveWorkspace(ws.name, ws.id);
+                  const ok = await confirmDialog({
+                    title: "更新工作区",
+                    message: `用当前标签页与分屏布局覆盖「${ws.name}」？`,
+                    confirmLabel: "更新",
+                  });
+                  if (ok) saveWorkspace(ws.name, ws.id);
                 }}>更新</button>
                 <button
-                  onClick={(e) => {
+                  onClick={async (e) => {
                     e.stopPropagation();
-                    if (window.confirm(`删除工作区「${ws.name}」？`)) deleteWorkspace(ws.id);
+                    const ok = await confirmDialog({
+                      title: "删除工作区",
+                      message: `删除工作区「${ws.name}」？此操作不可撤销。`,
+                      confirmLabel: "删除",
+                      danger: true,
+                    });
+                    if (ok) deleteWorkspace(ws.id);
                   }}
                   className="p-1 rounded hover:bg-[var(--tf-hover)] cursor-pointer"
                   style={{ color: "var(--tf-danger)" }}
@@ -319,6 +340,230 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
             onChange={(e) => void handleToggleStartMinimized(e.target.checked)}
             className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
           />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">关闭按钮隐藏到托盘</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              关闭后继续驻留托盘；取消勾选则点击 × 直接退出程序
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.closeToTray !== false}
+            onChange={(e) => {
+              updateSettings({ closeToTray: e.target.checked });
+              showToast(e.target.checked ? "关闭窗口将隐藏到托盘" : "关闭窗口将直接退出", "info");
+            }}
+            className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">全局唤出热键 Alt + E</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              在任意程序中唤出 / 隐藏窗口；关闭后不再占用该热键
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.globalHotkey !== false}
+            onChange={async (e) => {
+              const enabled = e.target.checked;
+              try {
+                await api.setGlobalHotkey(enabled);
+                updateSettings({ globalHotkey: enabled });
+                showToast(enabled ? "已启用 Alt+E 全局唤出" : "已停用 Alt+E 全局唤出", "success");
+              } catch (err) {
+                showToast(String(err), "error");
+              }
+            }}
+            className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">双击标签关闭</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              关闭后双击标签不会关闭，仅通过 × 或中键关闭，避免切换标签时误触
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={!!settings.doubleClickCloseTab}
+            onChange={(e) => updateSettings({ doubleClickCloseTab: e.target.checked })}
+            className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">显示文件夹大小</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              在列表 / 网格中按需递归统计文件夹体积（跳过云占位与链接，大目录会稍慢）
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={!!settings.showFolderSizes}
+            onChange={(e) => updateSettings({ showFolderSizes: e.target.checked })}
+            className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">单击打开项目</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              关闭时为双击打开（默认）；开启后单击即打开文件或进入文件夹
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={!!settings.singleClickOpen}
+            onChange={(e) => updateSettings({ singleClickOpen: e.target.checked })}
+            className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">同步浏览（左右分屏）</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              开启后，在一栏切换目录时另一栏自动跟随到同一目录
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={!!settings.syncBrowse}
+            onChange={(e) => updateSettings({ syncBrowse: e.target.checked })}
+            className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">启动目录</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              没有上次会话时（首次启动或清除会话后）默认打开的文件夹，留空则使用桌面
+            </div>
+          </div>
+          <input
+            defaultValue={settings.startupPath || ""}
+            placeholder="例如 D:\work"
+            key={settings.startupPath || "empty"}
+            onBlur={(e) => {
+              const v = e.target.value.trim();
+              if (v !== (settings.startupPath || "")) updateSettings({ startupPath: v });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
+            className="w-44 px-2 h-8 rounded-md outline-none text-[13px]"
+            style={{ background: "var(--tf-chrome)", border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">同名冲突默认处理</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              复制 / 移动遇到同名项目时的默认行为
+            </div>
+          </div>
+          <select
+            value={settings.conflictDefault || "ask"}
+            onChange={(e) =>
+              updateSettings({
+                conflictDefault: e.target.value as "ask" | "rename" | "overwrite" | "skip",
+              })
+            }
+            className="px-2.5 py-1.5 rounded-md outline-none text-[13px]"
+            style={{ background: "var(--tf-chrome)", border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
+          >
+            <option value="ask">每次询问（默认）</option>
+            <option value="rename">保留两者（自动改名）</option>
+            <option value="overwrite">覆盖并合并目录</option>
+            <option value="skip">跳过同名项</option>
+          </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">所有传输完成后</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              任务全部结束后自动执行一次（执行后会自动恢复为“不操作”）
+            </div>
+          </div>
+          <select
+            value={settings.powerAction || "none"}
+            onChange={async (e) => {
+              const value = e.target.value as "none" | "sleep" | "shutdown";
+              if (value !== "none") {
+                const ok = await confirmDialog({
+                  title: value === "shutdown" ? "完成后自动关机" : "完成后自动睡眠",
+                  message: `确定在所有文件传输任务完成后自动${value === "shutdown" ? "关机" : "进入睡眠"}吗？`,
+                  detail: "执行前应用会提示并等待约 1.5 秒；可在设置中随时改回“不操作”。",
+                  confirmLabel: "确定",
+                  danger: value === "shutdown",
+                });
+                if (!ok) return;
+              }
+              updateSettings({ powerAction: value });
+            }}
+            className="px-2.5 py-1.5 rounded-md outline-none text-[13px]"
+            style={{ background: "var(--tf-chrome)", border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
+          >
+            <option value="none">不操作</option>
+            <option value="sleep">睡眠</option>
+            <option value="shutdown">关机</option>
+          </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <div className="font-semibold">列表显示的列</div>
+            <div className="text-xs" style={{ color: "var(--tf-muted)" }}>
+              取消勾选可隐藏对应列；列宽可在列表表头拖动边缘调整
+            </div>
+          </div>
+          <div className="flex items-center gap-3 text-[13px]">
+            {([
+              ["type", "类型"],
+              ["modified", "修改日期"],
+              ["size", "大小"],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.visibleColumns?.[key] !== false}
+                  onChange={(e) =>
+                    updateSettings({
+                      visibleColumns: {
+                        type: settings.visibleColumns?.type !== false,
+                        modified: settings.visibleColumns?.modified !== false,
+                        size: settings.visibleColumns?.size !== false,
+                        [key]: e.target.checked,
+                      },
+                    })
+                  }
+                  className="accent-[#3B82F6]"
+                />
+                {label}
+              </label>
+            ))}
+            <button
+              type="button"
+              className="text-xs cursor-pointer hover:underline"
+              style={{ color: "var(--tf-accent)" }}
+              onClick={() => updateSettings({ columnWidths: { type: 132, modified: 150, size: 88 } })}
+            >
+              重置列宽
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-4">

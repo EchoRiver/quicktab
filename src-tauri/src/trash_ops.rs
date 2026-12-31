@@ -67,6 +67,42 @@ pub async fn restore_trash(ids: Vec<String>) -> Result<usize, String> {
     .map_err(|e| format!("任务执行失败: {e}"))?
 }
 
+/// Undo helper: restores the most recent recycle-bin entry for each original path.
+#[tauri::command]
+pub async fn restore_recent_trash(original_paths: Vec<String>) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if original_paths.is_empty() {
+            return Ok(0);
+        }
+        let wanted: HashSet<String> = original_paths
+            .iter()
+            .map(|p| p.trim_end_matches(['\\', '/']).to_lowercase())
+            .collect();
+        let mut items = trash::os_limited::list().map_err(|e| format!("读取回收站失败: {e}"))?;
+        // Newest first, take at most one entry per original path.
+        items.sort_by(|a, b| b.time_deleted.cmp(&a.time_deleted));
+        let mut picked: Vec<trash::TrashItem> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for item in items {
+            let key = item
+                .original_path()
+                .to_string_lossy()
+                .trim_end_matches(['\\', '/'])
+                .to_lowercase();
+            if wanted.contains(&key) && seen.insert(key) {
+                picked.push(item);
+            }
+        }
+        let count = picked.len();
+        if count > 0 {
+            trash::os_limited::restore_all(picked).map_err(|e| format!("还原失败: {e}"))?;
+        }
+        Ok(count)
+    })
+    .await
+    .map_err(|e| format!("任务执行失败: {e}"))?
+}
+
 #[tauri::command]
 pub async fn purge_trash(ids: Vec<String>) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {

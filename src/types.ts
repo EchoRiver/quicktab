@@ -29,6 +29,7 @@ export interface TextPreview {
   content: string;
   truncated: boolean;
   totalSize: number;
+  encoding?: string;
 }
 
 export interface OperationResult {
@@ -36,10 +37,39 @@ export interface OperationResult {
   succeeded: string[];
   skipped: string[];
   errors: string[];
+  failedPaths?: string[];
+  merged?: string[];
   createdPaths: string[];
 }
 
 export type ConflictPolicy = "rename" | "overwrite" | "skip";
+
+export interface ConflictItem {
+  name: string;
+  source: string;
+  destPath: string;
+  sourceIsDir: boolean;
+  destIsDir: boolean;
+}
+
+export interface EntryDetails {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  createdMs: number;
+  modifiedMs: number;
+  accessedMs: number;
+  readonly: boolean;
+  hidden: boolean;
+  system: boolean;
+  archive: boolean;
+  isReparse: boolean;
+  parent: string;
+  folderBytes: number;
+  folderFiles: number;
+  folderDirs: number;
+}
 
 export type SortField = "name" | "modified" | "size" | "type";
 export type SortOrder = "asc" | "desc";
@@ -88,6 +118,24 @@ export interface Workspace {
   rightActiveTabId: string | null;
 }
 
+export interface ColumnWidths {
+  type: number;
+  modified: number;
+  size: number;
+}
+
+export interface VisibleColumns {
+  type: boolean;
+  modified: boolean;
+  size: boolean;
+}
+
+export interface DirViewEntry {
+  sortBy: SortField;
+  sortOrder: SortOrder;
+  viewMode?: "list" | "grid";
+}
+
 export interface AppSettings {
   favoriteGroups?: string[];
   theme: "system" | "dark" | "light";
@@ -96,18 +144,41 @@ export interface AppSettings {
   viewMode: "list" | "grid";
   startMinimized: boolean;
   sidebarWidth?: number;
+  closeToTray?: boolean;
+  globalHotkey?: boolean;
+  doubleClickCloseTab?: boolean;
+  favoriteCollapsedGroups?: string[];
+  recentPaths?: string[];
+  showFolderSizes?: boolean;
+  columnWidths?: ColumnWidths;
+  visibleColumns?: VisibleColumns;
+  dirView?: Record<string, DirViewEntry>;
+  singleClickOpen?: boolean;
+  startupPath?: string;
+  conflictDefault?: "ask" | "rename" | "overwrite" | "skip";
+  powerAction?: "none" | "sleep" | "shutdown";
+  searchHistory?: string[];
+  savedSearches?: SavedSearch[];
+  syncBrowse?: boolean;
 }
 
 export interface TransferProgress {
   jobId: string;
   currentFile: string;
+  /** Bytes transferred for the current file. */
   transferredBytes: number;
+  /** Size of the current file. */
   totalBytes: number;
   doneCount: number;
   totalCount: number;
   isMove: boolean;
   finished: boolean;
   cancelled: boolean;
+  paused?: boolean;
+  /** Bytes finished across the whole job. */
+  overallBytes?: number;
+  /** Total bytes of every source in the job. */
+  overallTotal?: number;
 }
 
 export interface ClipboardFiles {
@@ -125,6 +196,37 @@ export interface SearchResultItem {
   path: string;
   isDir: boolean;
   size: number;
+  line?: number;
+  snippet?: string;
+}
+
+export interface FolderSize {
+  bytes: number;
+  files: number;
+  dirs: number;
+}
+
+export interface ArchiveEntry {
+  name: string;
+  size: number;
+  compressedSize: number;
+  isDir: boolean;
+}
+
+export interface DuplicateGroup {
+  hash: string;
+  size: number;
+  paths: string[];
+}
+
+export type SearchMode = "name" | "content" | "wildcard" | "regex";
+
+export interface SavedSearch {
+  id: string;
+  name: string;
+  query: string;
+  scope: "dir" | "global";
+  mode: SearchMode;
 }
 
 export interface GitStatusInfo {
@@ -145,6 +247,7 @@ export interface TrashEntry {
 
 export type UndoItem =
   | { kind: "rename"; from: string; to: string }
+  | { kind: "delete"; paths: string[] }
   | { kind: "move" | "batchRename"; entries: { from: string; to: string }[] };
 
 export const PIN_COLORS = [

@@ -611,17 +611,64 @@ export const CsvRenderer: React.FC<{ content: string; isTsv: boolean }> = ({
 
 /* ======================== Code / Text with Line Numbers ======================== */
 
-export const CodeLineRenderer: React.FC<{ content: string }> = ({ content }) => {
+const CODE_TOKEN_RE =
+  /(\/\/.*$|#.*$)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b\d+(?:\.\d+)?\b)|(\b(?:const|let|var|function|return|if|else|for|while|do|switch|case|break|continue|class|extends|new|this|super|import|export|from|default|async|await|try|catch|finally|throw|typeof|instanceof|interface|type|enum|implements|public|private|protected|static|readonly|def|elif|pass|raise|with|as|lambda|None|True|False|fn|pub|use|mod|struct|impl|trait|match|mut|ref|self|Self|true|false|null|nil|int|string|bool|void|char|float|double|long|using|namespace|template|typename|auto|package|func|go|defer|select|chan|map)\b)/g;
+
+function renderCodeLine(line: string, keyPrefix: string, highlight: boolean): React.ReactNode {
+  if (!highlight) return line || " ";
+  const out: React.ReactNode[] = [];
+  const re = new RegExp(CODE_TOKEN_RE.source, "g");
+  let last = 0;
+  let idx = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(line)) !== null) {
+    if (m.index > last) out.push(line.slice(last, m.index));
+    const token = m[0];
+    const key = `${keyPrefix}-${idx++}`;
+    if (m[1]) {
+      out.push(
+        <span key={key} style={{ color: "var(--tf-muted)", fontStyle: "italic" }}>
+          {token}
+        </span>
+      );
+    } else if (m[2]) {
+      out.push(
+        <span key={key} style={{ color: "#16a34a" }}>
+          {token}
+        </span>
+      );
+    } else if (m[3]) {
+      out.push(
+        <span key={key} style={{ color: "#d97706" }}>
+          {token}
+        </span>
+      );
+    } else {
+      out.push(
+        <span key={key} style={{ color: "#8B5CF6" }}>
+          {token}
+        </span>
+      );
+    }
+    last = m.index + token.length;
+    if (m.index === re.lastIndex) re.lastIndex++;
+  }
+  if (last < line.length) out.push(line.slice(last));
+  return out.length ? out : line || " ";
+}
+
+export const CodeLineRenderer: React.FC<{ content: string; fontSize?: number; highlight?: boolean }> = ({ content, fontSize = 13, highlight = false }) => {
   const lines = useMemo(() => content.replace(/\r\n/g, "\n").split("\n"), [content]);
 
   return (
     <div
-      className="rounded-lg p-3.5 overflow-x-auto text-[13px] leading-[1.6]"
+      className="rounded-lg p-3.5 overflow-x-auto leading-[1.6]"
       style={{
         background: "var(--tf-chrome)",
         border: "1px solid var(--tf-border)",
         color: "var(--tf-text)",
         fontFamily: MONO_FONT,
+        fontSize: `${fontSize}px`,
       }}
     >
       {lines.map((line, idx) => (
@@ -633,7 +680,7 @@ export const CodeLineRenderer: React.FC<{ content: string }> = ({ content }) => 
             {idx + 1}
           </span>
           <span className="whitespace-pre-wrap break-words flex-1 min-w-0">
-            {line || " "}
+            {renderCodeLine(line, `l-${idx}`, highlight)}
           </span>
         </div>
       ))}

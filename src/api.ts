@@ -1,17 +1,32 @@
 import { record } from "./activity";
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ArchiveEntry,
   ClipboardFiles,
+  ConflictItem,
   ConflictPolicy,
   DriveInfo,
+  DuplicateGroup,
+  EntryDetails,
   FileEntry,
+  FolderSize,
   GitStatusInfo,
   KnownFolders,
   OperationResult,
+  SearchMode,
   SearchResultItem,
   TextPreview,
   TrashEntry,
 } from "./types";
+
+function transferMeta(
+  sources: string[],
+  destDir: string,
+  isMove: boolean,
+  conflict: ConflictPolicy
+) {
+  return { kind: "transfer" as const, sources, destDir, isMove, conflict };
+}
 
 export const api = {
   listDir: (path: string, showHidden: boolean) =>
@@ -24,6 +39,8 @@ export const api = {
   getDiskFree: (path: string) => invoke<number | null>("get_disk_free", { path }),
 
   openPath: (path: string) => invoke<void>("open_path", { path }),
+
+  openWith: (path: string) => invoke<void>("open_with_path", { path }),
 
   revealInExplorer: (path: string) =>
     invoke<void>("reveal_in_explorer", { path }),
@@ -59,7 +76,7 @@ export const api = {
       destDir,
       isMove,
       conflict,
-    })),
+    }), transferMeta(sources, destDir, isMove, conflict)),
 
   copyOrMoveWithProgress: (
     jobId: string,
@@ -74,13 +91,19 @@ export const api = {
       destDir,
       isMove,
       conflict,
-    })),
+    }), transferMeta(sources, destDir, isMove, conflict)),
+
+  checkConflicts: (sources: string[], destDir: string) =>
+    invoke<ConflictItem[]>("check_conflicts", { sources, destDir }),
 
   restoreMove: (current: string, original: string) =>
     record("撤销移动", original, invoke<void>("restore_move", { current, original })),
 
   cancelTransfer: (jobId: string) =>
     invoke<void>("cancel_transfer", { jobId }),
+
+  pauseTransfer: (jobId: string, paused: boolean) =>
+    invoke<void>("pause_transfer", { jobId, paused }),
 
   setClipboardFiles: (paths: string[], isCut: boolean) =>
     invoke<void>("set_clipboard_files", { paths, isCut }),
@@ -91,6 +114,12 @@ export const api = {
   readTextPreview: (path: string, maxBytes = 512 * 1024) =>
     invoke<TextPreview>("read_text_preview", { path, maxBytes }),
 
+  getEntryDetails: (path: string) =>
+    invoke<EntryDetails>("get_entry_details", { path }),
+
+  setEntryAttributes: (path: string, readonly: boolean, hidden: boolean, system: boolean) =>
+    invoke<void>("set_entry_attributes", { path, readonly, hidden, system }),
+
   loadAppJson: (name: string) =>
     invoke<string | null>("load_app_json", { name }),
 
@@ -99,8 +128,29 @@ export const api = {
 
   pathExists: (path: string) => invoke<boolean>("path_exists", { path }),
 
-  searchFiles: (root: string, query: string, maxResults = 80) =>
-    invoke<SearchResultItem[]>("search_files", { root, query, maxResults }),
+  searchFiles: (root: string, query: string, maxResults = 80, mode: SearchMode = "name") =>
+    invoke<SearchResultItem[]>("search_files", { root, query, maxResults, mode }),
+
+  getFolderSize: (path: string) => invoke<FolderSize>("get_folder_size", { path }),
+
+  pathExistsAny: (path: string) => invoke<boolean>("path_exists_any", { path }),
+
+  writeTextFile: (path: string, content: string) =>
+    invoke<number>("write_text_file", { path, content }),
+
+  powerAction: (kind: "sleep" | "shutdown") => invoke<void>("power_action", { kind }),
+
+  findDuplicates: (root: string) => invoke<DuplicateGroup[]>("find_duplicates", { root }),
+
+  archiveList: (path: string) => invoke<ArchiveEntry[]>("archive_list", { path }),
+
+  archiveExtract: (path: string, destDir: string) =>
+    record("解压", path, invoke<number>("archive_extract", { path, destDir })),
+
+  archiveCreate: (destZip: string, sources: string[]) =>
+    record("压缩", destZip, invoke<number>("archive_create", { destZip, sources })),
+
+  officePreview: (path: string) => invoke<string>("office_preview", { path }),
 
   isEverythingRunning: () => invoke<boolean>("is_everything_running"),
 
@@ -126,6 +176,9 @@ export const api = {
 
   restoreTrash: (ids: string[]) => record("还原", "回收站", invoke<number>("restore_trash", { ids })),
 
+  restoreRecentTrash: (paths: string[]) =>
+    record("撤销删除", paths[0] ?? "回收站", invoke<number>("restore_recent_trash", { originalPaths: paths })),
+
   purgeTrash: (ids: string[]) => record("永久删除", "回收站", invoke<number>("purge_trash", { ids })),
 
   emptyTrash: () => record("清空", "回收站", invoke<number>("empty_trash")),
@@ -135,6 +188,8 @@ export const api = {
   setAutostart: (enabled: boolean, startMinimized: boolean) =>
     invoke<boolean>("set_autostart", { enabled, startMinimized }),
 
+  setGlobalHotkey: (enabled: boolean) => invoke<boolean>("set_global_hotkey", { enabled }),
+
   hideWindow: () => invoke<void>("hide_window"),
 
   minimizeWindow: () => invoke<void>("minimize_window"),
@@ -142,4 +197,6 @@ export const api = {
   toggleMaximizeWindow: () => invoke<void>("toggle_maximize_window"),
 
   quitApp: () => invoke<void>("quit_app"),
+
+  quitForReal: () => invoke<void>("quit_app"),
 };

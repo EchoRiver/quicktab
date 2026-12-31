@@ -62,6 +62,16 @@ pub fn watch_dir(
         move |res: Result<Event, notify::Error>| {
             use notify::EventKind;
             if let Ok(event) = res {
+                // Ignore our own transfer staging folders so they never flash in the list.
+                let staging_only = !event.paths.is_empty()
+                    && event.paths.iter().all(|p| {
+                        p.file_name()
+                            .map(|n| n.to_string_lossy().starts_with(".quicktab-"))
+                            .unwrap_or(false)
+                    });
+                if staging_only {
+                    return;
+                }
                 if matches!(
                     event.kind,
                     EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(_)

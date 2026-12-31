@@ -1,3 +1,4 @@
+mod archive;
 mod everything;
 mod fs_ops;
 mod file_tools;
@@ -179,6 +180,30 @@ fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
+/// Enables or disables the Alt+E summon hotkey without restarting.
+#[tauri::command]
+fn set_global_hotkey(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::KeyE);
+    let result = if enabled {
+        app.global_shortcut().register(shortcut)
+    } else {
+        app.global_shortcut().unregister(shortcut)
+    };
+    match result {
+        Ok(()) => Ok(enabled),
+        Err(e) => Err(format!("切换全局热键失败: {e}")),
+    }
+}
+
+/// Reads settings.json directly so the native close handler respects the tray preference.
+fn close_to_tray_enabled() -> bool {
+    let Some(base) = dirs::config_dir() else { return true };
+    let path = base.join("TabFiler").join("settings.json");
+    let Ok(raw) = std::fs::read_to_string(path) else { return true };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else { return true };
+    value.get("closeToTray").and_then(|v| v.as_bool()).unwrap_or(true)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::KeyE);
@@ -270,6 +295,10 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
+                if window.label() == "main" && !close_to_tray_enabled() {
+                    window.app_handle().exit(0);
+                    return;
+                }
                 // Hide to tray instead of quitting so Alt+E is instant
                 api.prevent_close();
                 let _ = window.hide();
@@ -285,6 +314,7 @@ pub fn run() {
             file_tools::batch_rename,
             file_tools::allow_preview,
             file_tools::thumbnail_source,
+            file_tools::shell_thumbnail,
             fs_ops::list_dir,
             fs_ops::list_drives,
             fs_ops::get_known_folders,
@@ -301,11 +331,25 @@ pub fn run() {
             transfer::restore_move,
             fs_ops::copy_or_move_with_progress,
             fs_ops::cancel_transfer,
+            fs_ops::pause_transfer,
+            fs_ops::check_conflicts,
+            fs_ops::open_with_path,
+            fs_ops::get_entry_details,
+            fs_ops::set_entry_attributes,
             fs_ops::read_text_preview,
             fs_ops::load_app_json,
             fs_ops::save_app_json,
             fs_ops::path_exists,
             fs_ops::search_files,
+            fs_ops::get_folder_size,
+            fs_ops::path_exists_any,
+            fs_ops::write_text_file,
+            fs_ops::power_action,
+            fs_ops::find_duplicates,
+            archive::list_archive,
+            archive::extract_archive,
+            archive::create_archive,
+            archive::office_preview,
             watcher::watch_dir,
             watcher::unwatch_dir,
             win_shell::show_native_context_menu,
@@ -316,6 +360,7 @@ pub fn run() {
             trash_ops::list_trash,
             trash_ops::restore_trash,
             trash_ops::purge_trash,
+            trash_ops::restore_recent_trash,
             trash_ops::empty_trash,
             git_ops::get_git_status,
             git_ops::open_git_changes_terminal,
@@ -325,6 +370,7 @@ pub fn run() {
             hide_window,
             minimize_window,
             toggle_maximize_window,
+            set_global_hotkey,
             quit_app
         ])
         .run(tauri::generate_context!())

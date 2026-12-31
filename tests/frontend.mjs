@@ -146,3 +146,64 @@ test("folder colors and toolbar pins are independent", async () => {
   state().setFolderColor(path,"");
   assert.equal(item(),undefined);
 });
+
+test("toggling split keeps the right pane directory and history", () => {
+  const st = useStore.getState;
+  useStore.setState({ splitEnabled: false, activePane: "left" });
+  st().navigate("D:/keep-right", "right");
+  st().navigate("D:/keep-right/deep", "right");
+  const expected = st().getActiveTab("right").path;
+  st().toggleSplit();
+  assert.equal(st().splitEnabled, true);
+  assert.equal(st().getActiveTab("right").path, expected);
+  st().toggleSplit();
+  st().toggleSplit();
+  assert.equal(st().getActiveTab("right").path, expected);
+  useStore.setState({ splitEnabled: false, activePane: "left" });
+});
+
+test("undo stack supports delete entries and record keeps failed paths and retry meta", async () => {
+  const st = useStore.getState;
+  st().pushUndo({ kind: "delete", paths: ["D:////a.txt", "D:////b.txt"] });
+  assert.deepEqual(st().popUndo(), { kind: "delete", paths: ["D:////a.txt", "D:////b.txt"] });
+  await record("复制", "D:////dest", Promise.resolve({
+    succeeded: ["D:////x"], skipped: [], errors: ["D:////y：locked"], failedPaths: ["D:////y"],
+    merged: ["D:////dir"], cancelled: false, createdPaths: ["D:////dest////x"],
+  }), { kind: "transfer", sources: ["D:////x", "D:////y"], destDir: "D:////dest", isMove: false, conflict: "overwrite" });
+  const item = useActivity.getState().history[0];
+  assert.deepEqual(item.failedPaths, ["D:////y"]);
+  assert.equal(item.merged, 1);
+  assert.equal(item.meta.conflict, "overwrite");
+  assert.equal(item.meta.destDir, "D:////dest");
+});
+
+test("renamePlan supports regex replacement and reports invalid patterns", () => {
+  const files = ["IMG_001.jpg", "IMG_002.jpg"].map((name, i) => ({ name, isDir: false, path: name }));
+  const regexPlan = renamePlan(files, files, { ...initialRules, find: "^IMG_(\\d+)$", replacement: "photo_$1", regex: true });
+  assert.deepEqual(regexPlan.map((r) => r.newName), ["photo_001.jpg", "photo_002.jpg"]);
+  const bad = renamePlan(files, files, { ...initialRules, find: "(", replacement: "x", regex: true });
+  assert.equal(bad[0].error, "正则表达式无效");
+});
+
+test("per-directory view memory restores sort order and view mode", () => {
+  const st = useStore.getState;
+  useStore.setState({ settings: { ...st().settings, dirView: {}, viewMode: "list" } });
+  st().navigate("D:/memdir", "left");
+  st().setSort("size", "left");
+  st().updateSettings({ viewMode: "grid" });
+  st().navigate("D:/other-place", "left");
+  st().navigate("D:/memdir", "left");
+  assert.equal(st().getActiveTab("left").sortBy, "size");
+  assert.equal(st().settings.viewMode, "grid");
+  useStore.setState({ settings: { ...st().settings, dirView: {}, viewMode: "list" } });
+});
+
+test("sync browse mirrors navigation into the other pane", () => {
+  const st = useStore.getState;
+  useStore.setState({ splitEnabled: true, activePane: "left" });
+  st().updateSettings({ syncBrowse: true });
+  st().navigate("D:/mirror-target", "left");
+  assert.ok(st().getActiveTab("right").path.replace(/\\/g, "/").toLowerCase().endsWith("mirror-target"));
+  st().updateSettings({ syncBrowse: false });
+  useStore.setState({ splitEnabled: false, activePane: "left" });
+});

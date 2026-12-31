@@ -1,7 +1,8 @@
 use crate::models::{
-    ConflictPolicy, DriveInfo, FileEntry, KnownFolders, OperationResult, SearchResultItem,
-    TextPreview,
+    ConflictItem, ConflictPolicy, DriveInfo, DuplicateGroup, EntryDetails, FileEntry, FolderSize,
+    KnownFolders, OperationResult, SearchResultItem, TextPreview,
 };
+use crate::transfer::{JobState, STATE_CANCELLED, STATE_PAUSED, STATE_RUN};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
@@ -9,14 +10,13 @@ use std::os::windows::fs::MetadataExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 use tauri::{AppHandle, Emitter, State};
 
 #[derive(Default)]
 pub struct TransferState {
-    cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    cancels: Mutex<HashMap<String, Arc<JobState>>>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -24,13 +24,20 @@ pub struct TransferState {
 pub struct TransferProgress {
     pub job_id: String,
     pub current_file: String,
+    /// Bytes transferred for the current file.
     pub transferred_bytes: u64,
+    /// Size of the current file.
     pub total_bytes: u64,
     pub done_count: usize,
     pub total_count: usize,
     pub is_move: bool,
     pub finished: bool,
     pub cancelled: bool,
+    pub paused: bool,
+    /// Bytes finished across the whole job (previous files + current file).
+    pub overall_bytes: u64,
+    /// Total bytes of all sources, measured before the job starts.
+    pub overall_total: u64,
 }
 
 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
@@ -133,7 +140,13 @@ fn read_entries(path: String, show_hidden: bool) -> Result<Vec<FileEntry>, Strin
 }
 
 #[tauri::command]
-pub fn list_drives() -> Vec<DriveInfo> {
+pub async fn list_drives() -> Vec<DriveInfo> {
+    tauri::async_runtime::spawn_blocking(list_drives_blocking)
+        .await
+        .unwrap_or_default()
+}
+
+fn list_drives_blocking() -> Vec<DriveInfo> {
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{
         GetDiskFreeSpaceExW, GetLogicalDrives, GetVolumeInformationW,
@@ -411,14 +424,29 @@ pub fn copy_or_move_entries(
     is_move: bool,
     conflict: ConflictPolicy,
 ) -> Result<OperationResult, String> {
-    crate::transfer::run(sources, dest_dir, is_move, conflict, &AtomicBool::new(false), |_| {})
+    crate::transfer::run(sources, dest_dir, is_move, conflict, &JobState::new(STATE_RUN), |_| {})
 }
 
 #[tauri::command]
 pub fn cancel_transfer(state: State<'_, TransferState>, job_id: String) {
     if let Ok(map) = state.cancels.lock() {
         if let Some(flag) = map.get(&job_id) {
-            flag.store(true, Ordering::Relaxed);
+            flag.store(STATE_CANCELLED, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn pause_transfer(state: State<'_, TransferState>, job_id: String, paused: bool) {
+    if let Ok(map) = state.cancels.lock() {
+        if let Some(flag) = map.get(&job_id) {
+            let current = flag.load(std::sync::atomic::Ordering::Relaxed);
+            if current != STATE_CANCELLED {
+                flag.store(
+                    if paused { STATE_PAUSED } else { STATE_RUN },
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            }
         }
     }
 }
@@ -433,14 +461,14 @@ pub async fn copy_or_move_with_progress(
     is_move: bool,
     conflict: ConflictPolicy,
 ) -> Result<OperationResult, String> {
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let job_state = Arc::new(JobState::new(STATE_RUN));
     if let Ok(mut map) = state.cancels.lock() {
-        map.insert(job_id.clone(), cancel_flag.clone());
+        map.insert(job_id.clone(), job_state.clone());
     }
 
     let id = job_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        crate::transfer::run(sources, dest_dir, is_move, conflict, &cancel_flag, |mut progress| {
+        crate::transfer::run(sources, dest_dir, is_move, conflict, &job_state, |mut progress| {
             progress.job_id = id.clone();
             let _ = app.emit("transfer-progress", progress);
         })
@@ -452,6 +480,183 @@ pub async fn copy_or_move_with_progress(
     result.map_err(|e| format!("后台任务异常: {e}"))?
 }
 
+/// Lists sources whose name already exists in `dest_dir`; used to drive the conflict dialog.
+#[tauri::command]
+pub fn check_conflicts(sources: Vec<String>, dest_dir: String) -> Vec<ConflictItem> {
+    let dir = Path::new(&dest_dir);
+    let mut conflicts = Vec::new();
+    for source in sources {
+        let src = Path::new(&source);
+        let Some(name) = src.file_name() else { continue };
+        let dest = dir.join(name);
+        if let Ok(dest_meta) = fs::symlink_metadata(&dest) {
+            let source_is_dir = fs::symlink_metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+            conflicts.push(ConflictItem {
+                name: name.to_string_lossy().to_string(),
+                source,
+                dest_path: dest.to_string_lossy().to_string(),
+                source_is_dir,
+                dest_is_dir: dest_meta.is_dir(),
+            });
+        }
+    }
+    conflicts
+}
+
+/// Opens the Windows "Open with" chooser for an arbitrary file.
+#[tauri::command]
+pub fn open_with_path(path: String) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let verb: Vec<u16> = "openas".encode_utf16().chain(std::iter::once(0)).collect();
+    let target: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            HWND::default(),
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (result.0 as isize) <= 32 {
+        return Err(format!("无法打开“打开方式”对话框 (code {})", result.0 as isize));
+    }
+    Ok(())
+}
+
+fn system_time_ms(t: std::io::Result<std::time::SystemTime>) -> u64 {
+    t.ok()
+        .and_then(|v| v.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Metadata for the properties dialog, plus immediate folder contents summary.
+#[tauri::command]
+pub fn get_entry_details(path: String) -> Result<EntryDetails, String> {
+    let p = Path::new(&path);
+    let meta = fs::symlink_metadata(p).map_err(|e| format!("无法读取属性: {e}"))?;
+    let attrs = meta.file_attributes();
+    let is_dir = meta.is_dir();
+    let mut folder_bytes = 0u64;
+    let mut folder_files = 0u64;
+    let mut folder_dirs = 0u64;
+    if is_dir {
+        if let Ok(rd) = fs::read_dir(p) {
+            for child in rd.flatten() {
+                if let Ok(m) = fs::symlink_metadata(child.path()) {
+                    if m.is_dir() {
+                        folder_dirs += 1;
+                    } else {
+                        folder_files += 1;
+                        folder_bytes = folder_bytes.saturating_add(m.len());
+                    }
+                }
+            }
+        }
+    }
+    Ok(EntryDetails {
+        name: p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone()),
+        path: path.clone(),
+        is_dir,
+        size: if is_dir { 0 } else { meta.len() },
+        created_ms: system_time_ms(meta.created()),
+        modified_ms: system_time_ms(meta.modified()),
+        accessed_ms: system_time_ms(meta.accessed()),
+        readonly: attrs & 0x1 != 0,
+        hidden: attrs & 0x2 != 0,
+        system: attrs & 0x4 != 0,
+        archive: attrs & 0x20 != 0,
+        is_reparse: attrs & 0x400 != 0,
+        parent: p.parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_default(),
+        folder_bytes,
+        folder_files,
+        folder_dirs,
+    })
+}
+
+/// Toggles read-only / hidden / system attributes while preserving all other bits.
+#[tauri::command]
+pub fn set_entry_attributes(path: String, readonly: bool, hidden: bool, system: bool) -> Result<(), String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::{
+        GetFileAttributesW, SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY,
+        FILE_ATTRIBUTE_SYSTEM, FILE_FLAGS_AND_ATTRIBUTES,
+    };
+    let wide = HSTRING::from(path.as_str());
+    unsafe {
+        let current = GetFileAttributesW(&wide);
+        if current == u32::MAX {
+            return Err("无法读取文件属性".to_string());
+        }
+        let mut next = current & !(FILE_ATTRIBUTE_READONLY.0 | FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0);
+        if readonly {
+            next |= FILE_ATTRIBUTE_READONLY.0;
+        }
+        if hidden {
+            next |= FILE_ATTRIBUTE_HIDDEN.0;
+        }
+        if system {
+            next |= FILE_ATTRIBUTE_SYSTEM.0;
+        }
+        SetFileAttributesW(&wide, FILE_FLAGS_AND_ATTRIBUTES(next))
+            .map_err(|e| format!("设置属性失败: {e}"))?;
+    }
+    Ok(())
+}
+
+fn decode_text(buf: &[u8], truncated: bool) -> (String, &'static str) {
+    if buf.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        return (String::from_utf8_lossy(&buf[3..]).into_owned(), "UTF-8 BOM");
+    }
+    if buf.starts_with(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = buf[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return (String::from_utf16_lossy(&units), "UTF-16 LE");
+    }
+    if buf.starts_with(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = buf[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        return (String::from_utf16_lossy(&units), "UTF-16 BE");
+    }
+    if let Ok(text) = std::str::from_utf8(buf) {
+        return (text.to_string(), "UTF-8");
+    }
+    // A truncated read may cut a multi-byte UTF-8 sequence at the tail; retry without it.
+    if truncated {
+        for cut in 1..=3usize {
+            if buf.len() > cut {
+                if let Ok(text) = std::str::from_utf8(&buf[..buf.len() - cut]) {
+                    return (text.to_string(), "UTF-8");
+                }
+            }
+        }
+    }
+    // Fall back to the Windows ANSI code page (GBK/CP936 on Chinese systems).
+    use windows::Win32::Globalization::{MultiByteToWideChar, CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
+    unsafe {
+        let needed = MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), buf, None);
+        if needed > 0 {
+            let mut wide = vec![0u16; needed as usize];
+            let written = MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), buf, Some(&mut wide));
+            if written > 0 {
+                wide.truncate(written as usize);
+                return (String::from_utf16_lossy(&wide), "ANSI (GBK)");
+            }
+        }
+    }
+    (String::from_utf8_lossy(buf).into_owned(), "UTF-8")
+}
+
 #[tauri::command]
 pub fn read_text_preview(path: String, max_bytes: Option<usize>) -> Result<TextPreview, String> {
     let limit = max_bytes.unwrap_or(512 * 1024);
@@ -460,18 +665,20 @@ pub fn read_text_preview(path: String, max_bytes: Option<usize>) -> Result<TextP
     let mut buf = vec![0u8; std::cmp::min(limit, total_size as usize)];
     let n = file.read(&mut buf).map_err(|e| format!("读取内容失败: {e}"))?;
     buf.truncate(n);
-    let content = String::from_utf8_lossy(&buf).to_string();
+    let truncated = total_size as usize > limit;
+    let (content, encoding) = decode_text(&buf, truncated);
     Ok(TextPreview {
         content,
-        truncated: total_size as usize > limit,
+        truncated,
         total_size,
+        encoding: encoding.to_string(),
     })
 }
 
 fn config_path(name: &str) -> Result<PathBuf, String> {
     match name {
         "session.json" | "favorites.json" | "pinned_folders.json" | "workspaces.json"
-        | "settings.json" => Ok(app_data_dir()?.join(name)),
+        | "settings.json" | "task_history.json" => Ok(app_data_dir()?.join(name)),
         _ => Err("不支持的配置文件名".to_string()),
     }
 }
@@ -479,7 +686,7 @@ fn config_path(name: &str) -> Result<PathBuf, String> {
 fn valid_config(path: &Path, data: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else { return false };
     match path.file_stem().and_then(|s| s.to_str()) {
-        Some("favorites" | "workspaces") => value.is_array(),
+        Some("favorites" | "workspaces" | "task_history") => value.is_array(),
         _ => value.is_object(),
     }
 }
@@ -525,17 +732,57 @@ pub fn path_exists(path: String) -> bool {
 }
 
 #[tauri::command]
-pub async fn search_files(root: String, query: String, max_results: Option<usize>) -> Result<Vec<SearchResultItem>, String> {
+pub async fn search_files(
+    root: String,
+    query: String,
+    max_results: Option<usize>,
+    mode: Option<String>,
+) -> Result<Vec<SearchResultItem>, String> {
+    let mode = mode.unwrap_or_else(|| "name".to_string());
+    if query.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    // Content search always scans the folder tree, never the Everything index.
+    if mode == "content" {
+        if root.trim().is_empty() || !Path::new(&root).is_dir() {
+            return Err("内容搜索需要先打开一个文件夹".to_string());
+        }
+        let limit = max_results.unwrap_or(25);
+        return tauri::async_runtime::spawn_blocking(move || walk_content(root, query, Some(limit)))
+            .await
+            .map_err(|e| e.to_string());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         if root.is_empty() {
-            return crate::everything::query_everything_ipc("", &query, max_results.unwrap_or(25))
+            let everything_query = everything_query(&query, &mode);
+            return crate::everything::query_everything_ipc("", &everything_query, max_results.unwrap_or(25))
                 .ok_or_else(|| "全盘搜索需要运行 Everything，请检查后重试".to_string());
         }
-        Ok(search_directory(root, query, max_results))
-    }).await.map_err(|e| e.to_string())?
+        Ok(search_directory(root, query, max_results, mode))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-fn search_directory(root: String, query: String, max_results: Option<usize>) -> Vec<SearchResultItem> {
+fn everything_query(query: &str, mode: &str) -> String {
+    match mode {
+        "regex" => {
+            if query.to_lowercase().starts_with("regex:") {
+                query.to_string()
+            } else {
+                format!("regex:{}", query.trim())
+            }
+        }
+        _ => query.to_string(),
+    }
+}
+
+fn search_directory(
+    root: String,
+    query: String,
+    max_results: Option<usize>,
+    mode: String,
+) -> Vec<SearchResultItem> {
     let limit = max_results.unwrap_or(100);
     let q = query.trim().to_lowercase();
     if q.is_empty() {
@@ -543,22 +790,35 @@ fn search_directory(root: String, query: String, max_results: Option<usize>) -> 
     }
 
     // 1. Try native Everything IPC (WM_COPYDATA) for instant indexed search
-    if let Some(items) = crate::everything::query_everything_ipc(&root, &query, limit) {
+    let eq = everything_query(&query, &mode);
+    if let Some(items) = crate::everything::query_everything_ipc(&root, &eq, limit) {
         return items;
     }
 
     // 2. Try Everything CLI (`es.exe`) on PATH or common install locations
-    if let Some(items) = crate::everything::query_everything_cli(&root, &query, limit) {
+    if let Some(items) = crate::everything::query_everything_cli(&root, &eq, limit) {
         return items;
     }
 
-    walk_directory(root, query, max_results)
+    walk_directory(root, query, max_results, &mode)
 }
 
-fn walk_directory(root: String, query: String, max_results: Option<usize>) -> Vec<SearchResultItem> {
+fn walk_directory(
+    root: String,
+    query: String,
+    max_results: Option<usize>,
+    mode: &str,
+) -> Vec<SearchResultItem> {
     let limit = max_results.unwrap_or(100);
     let q = query.trim().to_lowercase();
-    // Fallback: simple BFS directory walk (skip heavy build/dependency folders)
+    let regex = if mode == "regex" {
+        let raw = q.strip_prefix("regex:").unwrap_or(&q);
+        regex::Regex::new(&format!("(?i){}", raw))
+            .or_else(|_| regex::Regex::new(raw))
+            .ok()
+    } else {
+        None
+    };
     let mut results = Vec::new();
     let mut queue = std::collections::VecDeque::new();
     queue.push_back((PathBuf::from(root), 0usize));
@@ -583,7 +843,12 @@ fn walk_directory(root: String, query: String, max_results: Option<usize>) -> Ve
             let name = entry.file_name().to_string_lossy().to_string();
             let lower = name.to_lowercase();
             let is_dir = p.is_dir();
-            if lower.contains(&q) {
+            let matched = match mode {
+                "wildcard" => glob_match(&q, &name),
+                "regex" => regex.as_ref().map(|re| re.is_match(&name)).unwrap_or(false),
+                _ => lower.contains(&q),
+            };
+            if matched {
                 let size = if is_dir {
                     0
                 } else {
@@ -594,16 +859,344 @@ fn walk_directory(root: String, query: String, max_results: Option<usize>) -> Ve
                     path: p.to_string_lossy().to_string(),
                     is_dir,
                     size,
+                    line: None,
+                    snippet: None,
                 });
             }
-            if is_dir && depth < max_depth {
-                if lower != "node_modules" && lower != ".git" && lower != "target" && lower != "__pycache__" {
-                    queue.push_back((p, depth + 1));
-                }
+            if is_dir && depth < max_depth && !is_excluded_dir(&lower) {
+                queue.push_back((p, depth + 1));
             }
         }
     }
 
+    // Rank by match quality so exact/prefix name hits come before deep incidental matches.
+    if mode == "name" {
+        let q2 = query.trim().to_lowercase();
+        results.sort_by_key(|item| {
+            let n = item.name.to_lowercase();
+            let rank = if n == q2 {
+                0
+            } else if n.starts_with(&q2) {
+                1
+            } else if n.contains(&q2) {
+                2
+            } else {
+                3
+            };
+            (rank, item.path.len())
+        });
+    }
+    results
+}
+
+
+fn dir_stats(path: &Path, bytes: &mut u64, files: &mut u64, dirs: &mut u64, depth: usize) {
+    if depth > 64 {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(path) else { return };
+    for child in rd.flatten() {
+        let p = child.path();
+        let Ok(meta) = fs::symlink_metadata(&p) else { continue };
+        // Never follow junctions/symlinks or cloud placeholders: avoids loops and surprise downloads.
+        if meta.file_attributes() & 0x400 != 0 {
+            continue;
+        }
+        if meta.is_dir() {
+            *dirs += 1;
+            dir_stats(&p, bytes, files, dirs, depth + 1);
+        } else {
+            *files += 1;
+            *bytes = bytes.saturating_add(meta.len());
+        }
+    }
+}
+
+/// Recursive folder size (skips reparse points). Used for on-demand size columns and properties.
+#[tauri::command]
+pub async fn get_folder_size(path: String) -> Result<FolderSize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        if !p.is_dir() {
+            return Err("不是文件夹".to_string());
+        }
+        let mut stats = FolderSize::default();
+        dir_stats(&p, &mut stats.bytes, &mut stats.files, &mut stats.dirs, 0);
+        Ok(stats)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// True when the path exists as a file or a folder.
+#[tauri::command]
+pub fn path_exists_any(path: String) -> bool {
+    fs::symlink_metadata(&path).is_ok()
+}
+
+/// Saves edited preview text back to an existing file (UTF-8).
+#[tauri::command]
+pub fn write_text_file(path: String, content: String) -> Result<u64, String> {
+    if content.len() > 8 * 1024 * 1024 {
+        return Err("编辑内容超过 8 MB，无法在预览中保存".to_string());
+    }
+    let p = Path::new(&path);
+    let meta = fs::symlink_metadata(p).map_err(|e| format!("文件不存在: {e}"))?;
+    if meta.is_dir() {
+        return Err("不能向文件夹写入文本".to_string());
+    }
+    fs::write(p, content.as_bytes()).map_err(|e| format!("保存失败: {e}"))?;
+    Ok(content.len() as u64)
+}
+
+/// Executes a user-requested power action after transfers finish (sleep / shutdown).
+#[tauri::command]
+pub fn power_action(kind: String) -> Result<(), String> {
+    match kind.as_str() {
+        "shutdown" => Command::new("shutdown.exe")
+            .args(["/s", "/t", "0"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法执行关机: {e}")),
+        "sleep" => Command::new("rundll32.exe")
+            .args(["powrprof.dll,SetSuspendState", "0,1,0"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法进入睡眠: {e}")),
+        _ => Ok(()),
+    }
+}
+
+fn is_excluded_dir(name: &str) -> bool {
+    matches!(
+        name,
+        "node_modules"
+            | ".git"
+            | "target"
+            | "__pycache__"
+            | "$recycle.bin"
+            | "system volume information"
+    )
+}
+
+/// Collects files below root (bounded) for duplicate detection.
+fn collect_files(root: &Path, out: &mut Vec<(PathBuf, u64)>, scanned: &mut usize) {
+    let Ok(rd) = fs::read_dir(root) else { return };
+    for entry in rd.flatten() {
+        *scanned += 1;
+        if *scanned > 80_000 || out.len() > 60_000 {
+            return;
+        }
+        let p = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&p) else { continue };
+        if meta.file_attributes() & 0x400 != 0 {
+            continue;
+        }
+        if meta.is_dir() {
+            let lower = entry.file_name().to_string_lossy().to_lowercase();
+            if !is_excluded_dir(&lower) {
+                collect_files(&p, out, scanned);
+            }
+        } else if meta.len() > 0 {
+            out.push((p, meta.len()));
+        }
+    }
+}
+
+fn hash_file(path: &Path) -> Option<String> {
+    let mut file = fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut h1: u64 = 0xcbf29ce484222325;
+    let mut h2: u64 = 0x84222325cbf29ce4;
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        for &b in &buf[..n] {
+            h1 ^= b as u64;
+            h1 = h1.wrapping_mul(0x100000001b3);
+            h2 = h2.wrapping_add(b as u64).rotate_left(5).wrapping_mul(0x9e3779b97f4a7c15);
+        }
+    }
+    Some(format!("{h1:016x}{h2:016x}"))
+}
+
+fn files_equal(a: &Path, b: &Path) -> bool {
+    let (Ok(mut fa), Ok(mut fb)) = (fs::File::open(a), fs::File::open(b)) else {
+        return false;
+    };
+    let mut ba = vec![0u8; 64 * 1024];
+    let mut bb = vec![0u8; 64 * 1024];
+    loop {
+        let (na, nb) = (
+            fa.read(&mut ba).unwrap_or(0),
+            fb.read(&mut bb).unwrap_or(0),
+        );
+        if na != nb || ba[..na] != bb[..nb] {
+            return false;
+        }
+        if na == 0 {
+            return true;
+        }
+    }
+}
+
+/// Finds byte-identical files under root: group by size, hash, then verify.
+#[tauri::command]
+pub async fn find_duplicates(root: String) -> Result<Vec<DuplicateGroup>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let base = PathBuf::from(&root);
+        if !base.is_dir() {
+            return Err("当前目录不存在".to_string());
+        }
+        let mut files = Vec::new();
+        let mut scanned = 0usize;
+        collect_files(&base, &mut files, &mut scanned);
+        let mut by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
+        for (p, size) in files {
+            by_size.entry(size).or_default().push(p);
+        }
+        let mut groups: Vec<DuplicateGroup> = Vec::new();
+        for (size, paths) in by_size {
+            if paths.len() < 2 {
+                continue;
+            }
+            let mut by_hash: HashMap<String, Vec<PathBuf>> = HashMap::new();
+            for p in paths {
+                if let Some(h) = hash_file(&p) {
+                    by_hash.entry(h).or_default().push(p);
+                }
+            }
+            for (hash, candidates) in by_hash {
+                if candidates.len() < 2 {
+                    continue;
+                }
+                let mut kept: Vec<PathBuf> = Vec::new();
+                for c in candidates {
+                    if kept.first().map(|f| files_equal(f, &c)).unwrap_or(true) {
+                        kept.push(c);
+                    }
+                }
+                if kept.len() >= 2 {
+                    groups.push(DuplicateGroup {
+                        hash,
+                        size,
+                        paths: kept
+                            .into_iter()
+                            .map(|p| p.to_string_lossy().to_string())
+                            .collect(),
+                    });
+                }
+            }
+        }
+        groups.sort_by(|a, b| {
+            (b.size * (b.paths.len() as u64 - 1)).cmp(&(a.size * (a.paths.len() as u64 - 1)))
+        });
+        groups.truncate(200);
+        Ok(groups)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    let t: Vec<char> = text.to_lowercase().chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star, mut mark) = (usize::MAX, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = pi;
+            mark = ti;
+            pi += 1;
+        } else if star != usize::MAX {
+            pi = star + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+fn read_text_limited(path: &Path, limit: u64) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    if meta.len() == 0 || meta.len() > limit {
+        return None;
+    }
+    let file = fs::File::open(path).ok()?;
+    let mut buf = Vec::with_capacity(meta.len() as usize);
+    file.take(limit + 1).read_to_end(&mut buf).ok()?;
+    if buf.iter().take(1024).any(|&b| b == 0) {
+        return None; // binary
+    }
+    Some(String::from_utf8_lossy(&buf).to_string())
+}
+
+fn walk_content(root: String, query: String, max_results: Option<usize>) -> Vec<SearchResultItem> {
+    let limit = max_results.unwrap_or(100);
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let mut results = Vec::new();
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back((PathBuf::from(root), 0usize));
+    let (mut scanned, max_scanned, max_depth) = (0usize, 40_000usize, 6usize);
+    while let Some((dir, depth)) = queue.pop_front() {
+        if results.len() >= limit || scanned >= max_scanned {
+            break;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            if results.len() >= limit || scanned >= max_scanned {
+                break;
+            }
+            scanned += 1;
+            let p = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&p) else { continue };
+            if meta.file_attributes() & 0x400 != 0 {
+                continue;
+            }
+            let lower = entry.file_name().to_string_lossy().to_lowercase();
+            if meta.is_dir() {
+                if depth < max_depth && !is_excluded_dir(&lower) {
+                    queue.push_back((p, depth + 1));
+                }
+                continue;
+            }
+            if meta.len() > 2 * 1024 * 1024 {
+                continue;
+            }
+            let Some(text) = read_text_limited(&p, 2 * 1024 * 1024) else { continue };
+            for (i, line) in text.lines().enumerate() {
+                if line.to_lowercase().contains(&q) {
+                    let snippet: String = line.trim().chars().take(180).collect();
+                    results.push(SearchResultItem {
+                        name: entry.file_name().to_string_lossy().to_string(),
+                        path: p.to_string_lossy().to_string(),
+                        is_dir: false,
+                        size: meta.len(),
+                        line: Some((i + 1) as u32),
+                        snippet: Some(snippet),
+                    });
+                    break;
+                }
+            }
+        }
+    }
     results
 }
 
@@ -656,7 +1249,7 @@ mod tests {
 
     #[test]
     fn test_list_drives_and_known_folders() {
-        let drives = list_drives();
+        let drives = list_drives_blocking();
         assert!(!drives.is_empty(), "expected at least one Windows drive");
         let folders = get_known_folders();
         assert!(folders.home.is_some(), "expected home directory");
@@ -722,12 +1315,112 @@ mod tests {
         assert_eq!(bad_mv.errors.len(), 1);
 
         // Search files
-        let hits = walk_directory(root_str.clone(), "world".to_string(), Some(10));
+        let hits = walk_directory(root_str.clone(), "world".to_string(), Some(10), "name");
         assert!(!hits.is_empty());
 
         // Cleanup permanent delete
         let del = delete_entries(vec![root_str], true).unwrap();
         assert!(del.errors.is_empty());
         assert!(!root.exists());
+    }
+}
+
+
+#[cfg(test)]
+mod feature_tests {
+    use super::*;
+
+    #[test]
+    fn folder_size_counts_recursively_without_following_links() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("a").join("b")).unwrap();
+        fs::write(dir.path().join("a").join("one.txt"), b"12345").unwrap();
+        fs::write(dir.path().join("a").join("b").join("two.txt"), b"123").unwrap();
+        let mut bytes = 0;
+        let mut files = 0;
+        let mut dirs = 0;
+        dir_stats(dir.path(), &mut bytes, &mut files, &mut dirs, 0);
+        assert_eq!(bytes, 8);
+        assert_eq!(files, 2);
+        assert_eq!(dirs, 2);
+    }
+
+    #[test]
+    fn glob_wildcards_and_regex_name_search_work() {
+        assert!(glob_match("*.log", "app.log"));
+        assert!(glob_match("报告?.docx", "报告1.docx"));
+        assert!(!glob_match("*.log", "app.txt"));
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_string_lossy().to_string();
+        fs::write(dir.path().join("alpha-01.txt"), b"x").unwrap();
+        fs::write(dir.path().join("beta-2.txt"), b"x").unwrap();
+        fs::create_dir_all(dir.path().join("nested")).unwrap();
+        fs::write(dir.path().join("nested").join("alpha-02.txt"), b"x").unwrap();
+        let wild = walk_directory(root.clone(), "alpha-*.txt".into(), Some(10), "wildcard");
+        assert_eq!(wild.len(), 2);
+        let re = walk_directory(root.clone(), r"^beta-\d+\.txt$".into(), Some(10), "regex");
+        assert_eq!(re.len(), 1);
+        assert_eq!(re[0].name, "beta-2.txt");
+    }
+
+    #[test]
+    fn content_search_returns_line_and_snippet() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        fs::write(
+            dir.path().join("docs").join("notes.md"),
+            b"first line\nsecond Needle line\nthird line\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("docs").join("other.txt"),
+            b"needle appears twice\nneedle again\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("docs").join("binary.bin"), [0u8, 1, 2, 3, b'n', b'e', b'e', b'd', b'l', b'e'])
+            .unwrap();
+        let hits = walk_content(dir.path().to_string_lossy().to_string(), "needle".into(), Some(10));
+        assert_eq!(hits.len(), 2);
+        let note = hits.iter().find(|h| h.name == "notes.md").unwrap();
+        assert_eq!(note.line, Some(2));
+        assert!(note.snippet.as_deref().unwrap().contains("Needle"));
+        assert!(hits.iter().all(|h| h.name != "binary.bin"));
+    }
+
+    #[test]
+    fn duplicate_helpers_detect_identical_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.bin");
+        let b = dir.path().join("b.bin");
+        let c = dir.path().join("c.bin");
+        fs::write(&a, vec![9u8; 100_000]).unwrap();
+        fs::write(&b, vec![9u8; 100_000]).unwrap();
+        fs::write(&c, vec![8u8; 100_000]).unwrap();
+        assert_eq!(hash_file(&a), hash_file(&b));
+        assert_ne!(hash_file(&a), hash_file(&c));
+        assert!(files_equal(&a, &b));
+        assert!(!files_equal(&a, &c));
+        let mut files = Vec::new();
+        let mut scanned = 0;
+        collect_files(dir.path(), &mut files, &mut scanned);
+        assert_eq!(files.len(), 3);
+    }
+
+    #[test]
+    fn text_write_and_decode_utf16_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("note.txt");
+        fs::write(&f, b"old").unwrap();
+        let written = write_text_file(f.to_string_lossy().to_string(), "新内容".into()).unwrap();
+        assert_eq!(written, "新内容".len() as u64);
+        assert_eq!(fs::read_to_string(&f).unwrap(), "新内容");
+
+        let mut utf16 = vec![0xFF, 0xFE];
+        for u in "你好".encode_utf16() {
+            utf16.extend_from_slice(&u.to_le_bytes());
+        }
+        let (text, enc) = decode_text(&utf16, false);
+        assert_eq!(text, "你好");
+        assert_eq!(enc, "UTF-16 LE");
     }
 }

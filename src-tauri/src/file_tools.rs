@@ -134,6 +134,99 @@ pub async fn thumbnail_source(path: String) -> Result<tauri::ipc::Response, Stri
     .map_err(|e| e.to_string())?
 }
 
+
+/// Extracts a thumbnail (or fallback icon) via the Windows Shell for videos, PDFs, Office files, etc.
+/// Response layout: u32 LE width, u32 LE height, then width*height BGRA pixels (top-down).
+#[tauri::command]
+pub async fn shell_thumbnail(path: String, size: Option<u32>) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || shell_thumbnail_blocking(&path, size.unwrap_or(256)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn shell_thumbnail_blocking(path: &str, size: u32) -> Result<tauri::ipc::Response, String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
+    };
+    use windows::Win32::UI::Shell::{
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK,
+    };
+
+    if !Path::new(path).is_file() {
+        return Err("文件不存在".into());
+    }
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let factory: IShellItemImageFactory = unsafe {
+        SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)
+            .map_err(|e| format!("无法创建缩略图项: {e}"))?
+    };
+    let bitmap = unsafe {
+        factory
+            .GetImage(
+                SIZE {
+                    cx: size as i32,
+                    cy: size as i32,
+                },
+                SIIGBF_BIGGERSIZEOK,
+            )
+            .map_err(|e| format!("无法获取系统缩略图: {e}"))?
+    };
+    let mut bm = BITMAP::default();
+    let got = unsafe {
+        GetObjectW(
+            HGDIOBJ(bitmap.0),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut std::ffi::c_void),
+        )
+    };
+    if got == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 {
+        let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
+        return Err("无法读取缩略图尺寸".into());
+    }
+    let width = bm.bmWidth as u32;
+    let height = bm.bmHeight as u32;
+    let hdc = unsafe { CreateCompatibleDC(None) };
+    let mut bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: bm.bmWidth,
+            biHeight: -bm.bmHeight,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut pixels = vec![0u8; (width as usize) * (height as usize) * 4];
+    let lines = unsafe {
+        GetDIBits(
+            hdc,
+            bitmap,
+            0,
+            height,
+            Some(pixels.as_mut_ptr() as *mut std::ffi::c_void),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        )
+    };
+    unsafe {
+        let _ = DeleteDC(hdc);
+        let _ = DeleteObject(HGDIOBJ(bitmap.0));
+    }
+    if lines == 0 {
+        return Err("无法读取缩略图像素".into());
+    }
+    let mut out = Vec::with_capacity(8 + pixels.len());
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    out.extend_from_slice(&pixels);
+    Ok(tauri::ipc::Response::new(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

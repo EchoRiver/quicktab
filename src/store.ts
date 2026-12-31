@@ -3,6 +3,7 @@ import { api } from "./api";
 import type {
   AppSettings,
   ClipboardState,
+  DirViewEntry,
   FavoriteItem,
   PaneId,
   PinnedFolder,
@@ -48,13 +49,22 @@ interface AppStore {
   dragCursor: { x: number; y: number } | null;
   dragHoverTarget:
     | { kind: "new-tab"; pane: PaneId }
+    | { kind: "tab"; tabId: string; pane: PaneId; path: string }
     | { kind: "dir"; path: string }
     | { kind: "trash" }
     | { kind: "favorite"; group: string }
     | null;
   undoStack: UndoItem[];
   lastVisitedChild: Record<string, string>; // parentPath -> childPath to highlight on Back/Up
-  toast: { message: string; kind: "info" | "success" | "error" } | null;
+  toast: {
+    message: string;
+    kind: "info" | "success" | "error";
+    action?: { label: string; run: () => void };
+  } | null;
+  /** Bumped after file operations so every pane reloads without remounting. */
+  refreshTick: number;
+  /** Path that should be scrolled to and selected once its folder finishes loading. */
+  revealPath: string | null;
 
   hydrate: (fallbackPath: string) => Promise<void>;
   persistSession: () => void;
@@ -63,7 +73,13 @@ interface AppStore {
   persistWorkspaces: () => void;
   persistSettings: () => void;
 
-  showToast: (message: string, kind?: "info" | "success" | "error") => void;
+  showToast: (
+    message: string,
+    kind?: "info" | "success" | "error",
+    action?: { label: string; run: () => void }
+  ) => void;
+  bumpRefresh: () => void;
+  setRevealPath: (path: string | null) => void;
   setActivePane: (pane: PaneId) => void;
   toggleSplit: () => void;
   setSplitRatio: (ratio: number) => void;
@@ -133,11 +149,27 @@ export const useStore = create<AppStore>((set, get) => ({
   pinnedFolders: {},
   workspaces: [],
   settings: {
-    theme: "dark",
+    theme: "system",
     showHidden: false,
     defaultShell: "cmd",
     viewMode: "list",
     startMinimized: false,
+    closeToTray: true,
+    globalHotkey: true,
+    doubleClickCloseTab: false,
+    favoriteCollapsedGroups: [],
+    recentPaths: [],
+    showFolderSizes: false,
+    visibleColumns: { type: true, modified: true, size: true },
+    columnWidths: { type: 132, modified: 150, size: 88 },
+    dirView: {},
+    singleClickOpen: false,
+    startupPath: "",
+    conflictDefault: "ask",
+    powerAction: "none",
+    searchHistory: [],
+    savedSearches: [],
+    syncBrowse: false,
   },
   clipboard: null,
   draggingPaths: [],
@@ -146,6 +178,8 @@ export const useStore = create<AppStore>((set, get) => ({
   undoStack: [],
   lastVisitedChild: {},
   toast: null,
+  refreshTick: 0,
+  revealPath: null,
 
   hydrate: async (fallbackPath: string) => {
     try {
@@ -187,8 +221,10 @@ export const useStore = create<AppStore>((set, get) => ({
         if (typeof s.splitEnabled === "boolean") updates.splitEnabled = s.splitEnabled;
         if (typeof s.splitRatio === "number") updates.splitRatio = s.splitRatio;
       } else {
-        const t1 = makeTab(fallbackPath);
-        const t2 = makeTab(fallbackPath);
+        const preferred = (updates.settings?.startupPath || "").trim();
+        const startPath = preferred || fallbackPath;
+        const t1 = makeTab(startPath);
+        const t2 = makeTab(startPath);
         updates.leftTabs = [t1];
         updates.leftActiveTabId = t1.id;
         updates.rightTabs = [t2];
@@ -244,11 +280,17 @@ export const useStore = create<AppStore>((set, get) => ({
     void api.saveAppJson("settings.json", JSON.stringify(get().settings));
   },
 
-  showToast: (message, kind = "info") => {
+  showToast: (message, kind = "info", action) => {
     window.clearTimeout(toastTimer);
-    set({ toast: { message, kind } });
-    toastTimer = window.setTimeout(() => set({ toast: null }), 2400);
+    set({ toast: { message, kind, action } });
+    toastTimer = window.setTimeout(
+      () => set({ toast: null }),
+      action ? 6000 : kind === "error" ? 4200 : 2600
+    );
   },
+
+  bumpRefresh: () => set((s) => ({ refreshTick: s.refreshTick + 1 })),
+  setRevealPath: (path) => set({ revealPath: path }),
 
   setActivePane: (pane) => set({ activePane: pane }),
 
@@ -257,36 +299,8 @@ export const useStore = create<AppStore>((set, get) => ({
     if (st.splitEnabled) {
       set({ splitEnabled: false, activePane: "left" });
     } else {
-      const leftTab =
-        st.leftTabs.find((t) => t.id === st.leftActiveTabId) || st.leftTabs[0];
-      const leftPath = leftTab?.path || DEFAULT_PATH;
-      const rightActive =
-        st.rightTabs.find((t) => t.id === st.rightActiveTabId) || st.rightTabs[0];
-
-      if (rightActive && !rightActive.pinned && !isSamePath(rightActive.path, leftPath)) {
-        const nextRightTabs = st.rightTabs.map((t) =>
-          t.id === rightActive.id ? { ...makeTab(leftPath), id: t.id } : t
-        );
-        set({
-          splitEnabled: true,
-          rightTabs: nextRightTabs,
-          rightActiveTabId: rightActive.id,
-        });
-      } else if (rightActive?.pinned && !isSamePath(rightActive.path, leftPath)) {
-        const existing = st.rightTabs.find((t) => isSamePath(t.path, leftPath));
-        if (existing) {
-          set({ splitEnabled: true, rightActiveTabId: existing.id });
-        } else {
-          const newTab = makeTab(leftPath);
-          set({
-            splitEnabled: true,
-            rightTabs: [...st.rightTabs, newTab],
-            rightActiveTabId: newTab.id,
-          });
-        }
-      } else {
-        set({ splitEnabled: true });
-      }
+      // Keep the right pane's own tabs, history and sorting: never reset its path here.
+      set({ splitEnabled: true, activePane: "right" });
     }
     get().persistSession();
   },
@@ -487,6 +501,7 @@ export const useStore = create<AppStore>((set, get) => ({
     const tabs = p === "left" ? st.leftTabs : st.rightTabs;
     const activeId = p === "left" ? st.leftActiveTabId : st.rightActiveTabId;
 
+    const savedView: DirViewEntry | undefined = st.settings.dirView?.[normalized.toLowerCase()];
     const nextTabs = tabs.map((t) => {
       if (t.id !== activeId) return t;
       if (isSamePath(t.path, normalized)) return t;
@@ -503,11 +518,49 @@ export const useStore = create<AppStore>((set, get) => ({
         scrollTop: 0,
         selectedPaths: [],
         filter: "",
+        sortBy: savedView?.sortBy ?? t.sortBy,
+        sortOrder: savedView?.sortOrder ?? t.sortOrder,
       };
     });
 
     if (p === "left") set({ leftTabs: nextTabs });
     else set({ rightTabs: nextTabs });
+
+    // Optional two-pane synced browsing: mirror the same folder in the other pane.
+    if (st.settings.syncBrowse && st.splitEnabled) {
+      const other: PaneId = p === "left" ? "right" : "left";
+      const otherTabs = other === "left" ? get().leftTabs : get().rightTabs;
+      const otherActiveId = other === "left" ? get().leftActiveTabId : get().rightActiveTabId;
+      const mirrored = otherTabs.map((t) => {
+        if (t.id !== otherActiveId || isSamePath(t.path, normalized)) return t;
+        const history = [...t.history.slice(0, t.historyIndex + 1), normalized];
+        return {
+          ...t,
+          title: getDirTitle(normalized),
+          path: normalized,
+          history,
+          historyIndex: history.length - 1,
+          scrollTop: 0,
+          selectedPaths: [],
+          filter: "",
+          sortBy: savedView?.sortBy ?? t.sortBy,
+          sortOrder: savedView?.sortOrder ?? t.sortOrder,
+        };
+      });
+      if (other === "left") set({ leftTabs: mirrored });
+      else set({ rightTabs: mirrored });
+    }
+
+    const recent = [
+      normalized,
+      ...(st.settings.recentPaths || []).filter((x) => !isSamePath(x, normalized)),
+    ].slice(0, 12);
+    const nextSettings: AppSettings = { ...get().settings, recentPaths: recent };
+    if (savedView?.viewMode && savedView.viewMode !== nextSettings.viewMode) {
+      nextSettings.viewMode = savedView.viewMode;
+    }
+    set({ settings: nextSettings });
+    get().persistSettings();
     get().persistSession();
   },
 
@@ -591,6 +644,22 @@ export const useStore = create<AppStore>((set, get) => ({
     });
     if (p === "left") set({ leftTabs: nextTabs });
     else set({ rightTabs: nextTabs });
+    const active = get().getActiveTab(p);
+    if (active) {
+      const key = active.path.toLowerCase();
+      const map = { ...(get().settings.dirView || {}) };
+      const keys = Object.keys(map);
+      Object.assign(map, {
+        [key]: {
+          sortBy: active.sortBy,
+          sortOrder: active.sortOrder,
+          viewMode: get().settings.viewMode,
+        },
+      });
+      if (keys.length > 400 && !keys.includes(key)) delete map[keys[0]];
+      set({ settings: { ...get().settings, dirView: map } });
+      get().persistSettings();
+    }
     get().persistSession();
   },
 
@@ -901,7 +970,25 @@ export const useStore = create<AppStore>((set, get) => ({
   },
 
   updateSettings: (partial) => {
-    set({ settings: { ...get().settings, ...partial } });
+    const st = get();
+    const next: AppSettings = { ...st.settings, ...partial };
+    if (partial.viewMode && partial.viewMode !== st.settings.viewMode) {
+      const active = st.getActiveTab();
+      if (active) {
+        const key = active.path.toLowerCase();
+        const map = { ...(st.settings.dirView || {}) };
+        const prev = map[key];
+        map[key] = {
+          sortBy: prev?.sortBy ?? active.sortBy,
+          sortOrder: prev?.sortOrder ?? active.sortOrder,
+          viewMode: partial.viewMode,
+        };
+        const keys = Object.keys(map);
+        if (keys.length > 400 && !keys.includes(key)) delete map[keys[0]];
+        next.dirView = map;
+      }
+    }
+    set({ settings: next });
     get().persistSettings();
   },
 

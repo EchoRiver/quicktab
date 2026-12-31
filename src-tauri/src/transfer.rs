@@ -4,19 +4,26 @@ use std::os::windows::fs::MetadataExt;
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
-    time::{Instant, SystemTime},
+    sync::atomic::{AtomicU8, Ordering},
+    time::{Duration, Instant, SystemTime},
 };
 use windows::{
     core::HSTRING,
     Win32::{
         Foundation::{ERROR_NOT_SAME_DEVICE, HANDLE},
         Storage::FileSystem::{
-            CopyFileExW, MoveFileExW, FILE_ATTRIBUTE_REPARSE_POINT,
+            CopyFileExW, GetFileAttributesW, MoveFileExW, SetFileAttributesW,
+            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAGS_AND_ATTRIBUTES,
             LPPROGRESS_ROUTINE_CALLBACK_REASON, MOVEFILE_REPLACE_EXISTING, MOVE_FILE_FLAGS,
         },
     },
 };
+
+/// Transfer job state shared with the UI: 0 = running, 1 = paused, 2 = cancelled.
+pub const STATE_RUN: u8 = 0;
+pub const STATE_PAUSED: u8 = 1;
+pub const STATE_CANCELLED: u8 = 2;
+pub type JobState = AtomicU8;
 
 // windows-rs wraps Win32 codes in HRESULT_FROM_WIN32. std::io expects the raw code.
 fn win_error(error: windows::core::Error) -> io::Error {
@@ -38,19 +45,41 @@ pub(crate) fn rename(src: &Path, dst: &Path, replace: bool) -> io::Result<()> {
     unsafe { MoveFileExW(&HSTRING::from(src), &HSTRING::from(dst), flags) }.map_err(win_error)
 }
 
+/// Marks staging directories as hidden so they never flash in the destination listing.
+fn hide_path(path: &Path) {
+    let wide = HSTRING::from(path);
+    unsafe {
+        let attrs = GetFileAttributesW(&wide);
+        if attrs != u32::MAX {
+            let _ = SetFileAttributesW(&wide, FILE_FLAGS_AND_ATTRIBUTES(attrs | FILE_ATTRIBUTE_HIDDEN.0));
+        }
+    }
+}
+
 struct Job<'a> {
-    stop: &'a AtomicBool,
+    stop: &'a AtomicU8,
     progress: TransferProgress,
     emit: &'a mut dyn FnMut(TransferProgress),
     last: Instant,
+    /// Bytes already finished in previous files of this job.
+    base_bytes: u64,
 }
 
 impl Job<'_> {
-    fn check(&self) -> io::Result<()> {
-        if self.stop.load(Ordering::Relaxed) {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "已取消"));
+    fn check(&mut self) -> io::Result<()> {
+        loop {
+            match self.stop.load(Ordering::Relaxed) {
+                STATE_RUN => return Ok(()),
+                STATE_PAUSED => {
+                    if !self.progress.paused {
+                        self.progress.paused = true;
+                        self.report(true);
+                    }
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+                _ => return Err(io::Error::new(io::ErrorKind::Interrupted, "已取消")),
+            }
         }
-        Ok(())
     }
     fn report(&mut self, force: bool) {
         if force || self.last.elapsed().as_millis() >= 80 {
@@ -73,9 +102,24 @@ unsafe extern "system" fn on_copy(
 ) -> u32 {
     // CopyFileExW calls this synchronously while the job is alive.
     let job = unsafe { &mut *(data as *mut Job<'_>) };
+    // Cooperative pause: block inside the callback until resumed or cancelled.
+    loop {
+        match job.stop.load(Ordering::Relaxed) {
+            STATE_RUN => break,
+            STATE_PAUSED => {
+                job.progress.paused = true;
+                job.report(true);
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            _ => return 1, // PROGRESS_CANCEL
+        }
+    }
+    let resumed = job.progress.paused;
+    job.progress.paused = false;
     job.progress.transferred_bytes = bytes as u64;
-    job.report(false);
-    u32::from(job.stop.load(Ordering::Relaxed)) // PROGRESS_CANCEL or PROGRESS_CONTINUE
+    job.progress.overall_bytes = job.base_bytes + bytes as u64;
+    job.report(resumed);
+    u32::from(job.stop.load(Ordering::Relaxed) == STATE_CANCELLED) // PROGRESS_CANCEL or PROGRESS_CONTINUE
 }
 
 #[derive(PartialEq, Debug)]
@@ -105,7 +149,7 @@ struct Entry {
     relative: PathBuf,
     before: Stamp,
 }
-fn scan(src: &Path, relative: &Path, entries: &mut Vec<Entry>, job: &Job) -> io::Result<()> {
+fn scan(src: &Path, relative: &Path, entries: &mut Vec<Entry>, job: &mut Job) -> io::Result<()> {
     job.check()?;
     let here = if relative.as_os_str().is_empty() {
         src.to_owned()
@@ -160,8 +204,10 @@ fn stage(src: &Path, dst: &Path, entries: &[Entry], job: &mut Job) -> io::Result
             .into_owned();
         job.progress.transferred_bytes = 0;
         job.progress.total_bytes = e.before.len;
+        job.progress.overall_bytes = job.base_bytes;
+        job.report(true);
         // COPY_FILE_FAIL_IF_EXISTS. Native copying also preserves file streams.
-        unsafe {
+        let copied = unsafe {
             CopyFileExW(
                 &HSTRING::from(from.as_path()),
                 &HSTRING::from(to.as_path()),
@@ -171,7 +217,18 @@ fn stage(src: &Path, dst: &Path, entries: &[Entry], job: &mut Job) -> io::Result
                 1,
             )
         }
-        .map_err(win_error)?;
+        .map_err(win_error);
+        job.check()?;
+        if let Err(err) = copied {
+            if job.stop.load(Ordering::Relaxed) == STATE_CANCELLED {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "已取消"));
+            }
+            return Err(err);
+        }
+        job.base_bytes += e.before.len;
+        job.progress.overall_bytes = job.base_bytes;
+        job.progress.transferred_bytes = e.before.len;
+        job.report(false);
     }
     for e in entries {
         job.check()?;
@@ -204,6 +261,7 @@ fn staged_transfer(src: &Path, dst: &Path, replace: bool, job: &mut Job) -> io::
     let tmp = tempfile::Builder::new()
         .prefix(".quicktab-")
         .tempdir_in(dst.parent().unwrap())?;
+    hide_path(tmp.path());
     let staged = tmp.path().join("payload");
     let result = stage(src, &staged, &entries, job).and_then(|_| rename(&staged, dst, replace));
     let cleanup = tmp.close();
@@ -221,12 +279,54 @@ fn staged_transfer(src: &Path, dst: &Path, replace: bool, job: &mut Job) -> io::
     Ok(())
 }
 
+/// Sum of file sizes below a path (journals/reparse points skipped). Used for progress totals.
+pub fn measure_path(path: &Path) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+        return 0;
+    }
+    if !meta.is_dir() {
+        return meta.len();
+    }
+    let mut total = 0u64;
+    if let Ok(rd) = fs::read_dir(path) {
+        for child in rd.flatten() {
+            total = total.saturating_add(measure_path(&child.path()));
+        }
+    }
+    total
+}
+
+enum Outcome {
+    Skipped,
+    Created(PathBuf),
+    Merged,
+}
+
+fn merge_dirs(src: &Path, dst: &Path, policy: &ConflictPolicy, job: &mut Job) -> io::Result<()> {
+    for child in fs::read_dir(src)? {
+        let child = child?;
+        let name = child.file_name();
+        let target = dst.join(&name);
+        match transfer(&child.path(), &target, policy, job)? {
+            Outcome::Skipped => {}
+            _ => {}
+        }
+    }
+    if job.progress.is_move {
+        fs::remove_dir(src)?;
+    }
+    Ok(())
+}
+
 fn transfer(
     src: &Path,
     dst: &Path,
     policy: &ConflictPolicy,
     job: &mut Job,
-) -> io::Result<Option<PathBuf>> {
+) -> io::Result<Outcome> {
     job.check()?;
     let source = stamp(src)?;
     let parent = dst
@@ -242,17 +342,26 @@ fn transfer(
     if dst.try_exists()? {
         let same = dst.canonicalize()? == resolved;
         if same && job.progress.is_move {
-            return Ok(None);
+            return Ok(Outcome::Skipped);
         }
         match policy {
-            ConflictPolicy::Skip => return Ok(None),
-            ConflictPolicy::Overwrite if !same => {
+            ConflictPolicy::Skip => return Ok(Outcome::Skipped),
+            ConflictPolicy::Overwrite => {
+                if same {
+                    return Ok(Outcome::Skipped);
+                }
+                if source.dir && stamp(dst)?.dir {
+                    // Merge folders in place; every colliding child follows the same policy.
+                    job.check()?;
+                    merge_dirs(src, dst, policy, job)?;
+                    return Ok(Outcome::Merged);
+                }
                 if source.dir || stamp(dst)?.dir {
-                    return Err(io::Error::other("不支持覆盖整个目录，请选择重命名"));
+                    return Err(io::Error::other("无法用文件覆盖文件夹或用文件夹覆盖文件"));
                 }
                 replace = true;
             }
-            _ => {
+            ConflictPolicy::Rename => {
                 let stem = dst.file_stem().unwrap().to_string_lossy();
                 let ext = dst
                     .extension()
@@ -272,14 +381,22 @@ fn transfer(
         }
     }
     if job.progress.is_move {
+        // Measure before renaming: the source path no longer exists afterwards.
+        let moved_bytes = if source.dir { measure_path(src) } else { source.len };
         match rename(src, &target, replace) {
-            Ok(()) => return Ok(Some(target)),
+            Ok(()) => {
+                // Same-volume move has no byte stream to report; advance overall progress now.
+                job.base_bytes += moved_bytes;
+                job.progress.overall_bytes = job.base_bytes;
+                job.report(false);
+                return Ok(Outcome::Created(target));
+            }
             Err(e) if e.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE.0 as i32) => {}
             Err(e) => return Err(e),
         }
     }
     staged_transfer(src, &target, replace, job)?;
-    Ok(Some(target))
+    Ok(Outcome::Created(target))
 }
 
 fn progress(count: usize, is_move: bool) -> TransferProgress {
@@ -293,6 +410,9 @@ fn progress(count: usize, is_move: bool) -> TransferProgress {
         is_move,
         finished: false,
         cancelled: false,
+        paused: false,
+        overall_bytes: 0,
+        overall_total: 0,
     }
 }
 
@@ -301,7 +421,7 @@ pub fn run(
     dest_dir: String,
     is_move: bool,
     policy: ConflictPolicy,
-    stop: &AtomicBool,
+    stop: &JobState,
     mut emit: impl FnMut(TransferProgress),
 ) -> Result<OperationResult, String> {
     let dir = Path::new(&dest_dir);
@@ -313,10 +433,18 @@ pub fn run(
         progress: progress(sources.len(), is_move),
         emit: &mut emit,
         last: Instant::now(),
+        base_bytes: 0,
     };
+    // Measure the whole job up front so the UI can show real overall progress.
+    let mut overall = 0u64;
+    for s in &sources {
+        overall = overall.saturating_add(measure_path(Path::new(s)));
+    }
+    job.progress.overall_total = overall;
+
     let mut result = OperationResult::default();
     for s in sources {
-        if stop.load(Ordering::Relaxed) {
+        if stop.load(Ordering::Relaxed) == STATE_CANCELLED {
             result.cancelled = true;
             break;
         }
@@ -330,26 +458,31 @@ pub fn run(
             .ok_or_else(|| io::Error::other("无法操作根目录"))
             .and_then(|name| transfer(src, &dir.join(name), &policy, &mut job));
         match outcome {
-            Ok(Some(target)) => {
+            Ok(Outcome::Created(target)) => {
                 result
                     .created_paths
                     .push(target.to_string_lossy().into_owned());
                 result.succeeded.push(s);
             }
-            Ok(None) => result.skipped.push(s),
+            Ok(Outcome::Merged) => {
+                result.merged.push(s);
+            }
+            Ok(Outcome::Skipped) => result.skipped.push(s),
             Err(e) => {
-                if stop.load(Ordering::Relaxed) {
+                if stop.load(Ordering::Relaxed) == STATE_CANCELLED {
                     result.cancelled = true;
                     if e.kind() == io::ErrorKind::Interrupted || e.raw_os_error() == Some(1235) {
                         break;
                     }
                 }
                 result.errors.push(format!("{s}：{e}"));
+                result.failed_paths.push(s);
             }
         }
         job.progress.done_count += 1;
     }
     job.progress.finished = true;
+    job.progress.paused = false;
     job.progress.cancelled = result.cancelled;
     job.report(true);
     Ok(result)
@@ -358,21 +491,25 @@ pub fn run(
 #[tauri::command]
 pub async fn restore_move(current: String, original: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let stop = JobState::new(STATE_RUN);
         let mut job = Job {
-            stop: &AtomicBool::new(false),
+            stop: &stop,
             progress: progress(1, true),
             emit: &mut |_| {},
             last: Instant::now(),
+            base_bytes: 0,
         };
-        transfer(
+        match transfer(
             Path::new(&current),
             Path::new(&original),
             &ConflictPolicy::Skip,
             &mut job,
         )
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| "原路径已被占用".to_string())?;
-        Ok(())
+        {
+            Outcome::Created(_) => Ok(()),
+            _ => Err("原路径已被占用".to_string()),
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -384,12 +521,13 @@ mod tests {
     use std::os::windows::fs::OpenOptionsExt;
     use tempfile::tempdir;
 
-    fn job<'a>(stop: &'a AtomicBool, emit: &'a mut dyn FnMut(TransferProgress)) -> Job<'a> {
+    fn job<'a>(stop: &'a JobState, emit: &'a mut dyn FnMut(TransferProgress)) -> Job<'a> {
         Job {
             stop,
             progress: progress(1, true),
             emit,
-            last: Instant::now() - std::time::Duration::from_secs(1),
+            last: Instant::now() - Duration::from_secs(1),
+            base_bytes: 0,
         }
     }
 
@@ -401,13 +539,16 @@ mod tests {
         fs::create_dir_all(src.join("empty")).unwrap();
         fs::write(src.join("中文.txt"), b"data").unwrap();
         let dst = dest.path().join("new");
-        transfer(
-            &src,
-            &dst,
-            &ConflictPolicy::Rename,
-            &mut job(&AtomicBool::new(false), &mut |_| {}),
-        )
-        .unwrap();
+        assert!(matches!(
+            transfer(
+                &src,
+                &dst,
+                &ConflictPolicy::Rename,
+                &mut job(&JobState::new(STATE_RUN), &mut |_| {}),
+            )
+            .unwrap(),
+            Outcome::Created(_)
+        ));
         assert!(!src.exists());
         assert!(dst.join("empty").is_dir());
         assert_eq!(fs::read(dst.join("中文.txt")).unwrap(), b"data");
@@ -420,14 +561,14 @@ mod tests {
         let dst = dir.path().join("old");
         fs::write(&src, vec![1; 1024 * 1024]).unwrap();
         fs::write(&dst, b"original").unwrap();
-        let stop = AtomicBool::new(false);
+        let stop = JobState::new(STATE_RUN);
         let result = staged_transfer(
             &src,
             &dst,
             true,
-            &mut job(&stop, &mut |_| stop.store(true, Ordering::Relaxed)),
+            &mut job(&stop, &mut |_| stop.store(STATE_CANCELLED, Ordering::Relaxed)),
         );
-        assert!(stop.load(Ordering::Relaxed));
+        assert_eq!(stop.load(Ordering::Relaxed), STATE_CANCELLED);
         assert!(result.is_err());
         assert_eq!(fs::read(&dst).unwrap(), b"original");
         assert_eq!(fs::metadata(&src).unwrap().len(), 1024 * 1024);
@@ -451,7 +592,7 @@ mod tests {
             &src,
             &dst,
             false,
-            &mut job(&AtomicBool::new(false), &mut |_| {})
+            &mut job(&JobState::new(STATE_RUN), &mut |_| {})
         )
         .is_err());
         assert!(!dst.exists());
@@ -470,7 +611,7 @@ mod tests {
             &src,
             Path::new(""),
             &mut entries,
-            &job(&AtomicBool::new(false), &mut |_| {}),
+            &mut job(&JobState::new(STATE_RUN), &mut |_| {}),
         )
         .unwrap();
         fs::write(src.join("b"), b"new").unwrap();
@@ -482,21 +623,27 @@ mod tests {
     }
 
     #[test]
-    fn existing_directory_is_never_replaced() {
+    fn existing_directory_is_merged_only_with_overwrite() {
         let dir = tempdir().unwrap();
         let a = dir.path().join("a");
         let b = dir.path().join("b");
-        fs::create_dir(&a).unwrap();
+        fs::create_dir_all(a.join("sub")).unwrap();
         fs::create_dir(&b).unwrap();
-        fs::write(b.join("keep"), b"old").unwrap();
-        assert!(transfer(
-            &a,
-            &b,
-            &ConflictPolicy::Overwrite,
-            &mut job(&AtomicBool::new(false), &mut |_| {})
-        )
-        .is_err());
-        assert!(a.exists() && b.join("keep").exists());
+        fs::write(b.join("keep.txt"), b"old").unwrap();
+        fs::write(a.join("keep.txt"), b"new").unwrap();
+        fs::write(a.join("new.txt"), b"new").unwrap();
+        fs::write(a.join("sub").join("deep.txt"), b"deep").unwrap();
+        // Overwrite folders merge dirs and replace colliding files in place.
+        let stop = JobState::new(STATE_RUN);
+        let mut ignore = |_| {};
+        let mut j = job(&stop, &mut ignore);
+        j.progress.is_move = false;
+        let outcome = transfer(&a, &b, &ConflictPolicy::Overwrite, &mut j).unwrap();
+        assert!(matches!(outcome, Outcome::Merged));
+        assert_eq!(fs::read(b.join("keep.txt")).unwrap(), b"new");
+        assert!(b.join("new.txt").exists());
+        assert_eq!(fs::read(b.join("sub").join("deep.txt")).unwrap(), b"deep");
+        assert!(a.exists(), "copy keeps source");
     }
 
     #[test]
@@ -506,18 +653,19 @@ mod tests {
         let b = dir.path().join("old (1).txt");
         fs::write(&a, b"existing").unwrap();
         fs::write(&b, b"moved").unwrap();
-        let stop = AtomicBool::new(false);
+        let stop = JobState::new(STATE_RUN);
         let mut ignore = |_| {};
         let mut j = job(&stop, &mut ignore);
-        assert!(transfer(&b, &a, &ConflictPolicy::Skip, &mut j)
-            .unwrap()
-            .is_none());
+        assert!(matches!(
+            transfer(&b, &a, &ConflictPolicy::Skip, &mut j).unwrap(),
+            Outcome::Skipped
+        ));
         assert_eq!(fs::read(&a).unwrap(), b"existing");
         fs::remove_file(&a).unwrap();
-        assert_eq!(
+        assert!(matches!(
             transfer(&b, &a, &ConflictPolicy::Skip, &mut j).unwrap(),
-            Some(a.clone())
-        );
+            Outcome::Created(_)
+        ));
         assert_eq!(fs::read(&a).unwrap(), b"moved");
     }
 
@@ -538,13 +686,38 @@ mod tests {
             dest.display().to_string(),
             false,
             ConflictPolicy::Rename,
-            &AtomicBool::new(false),
+            &JobState::new(STATE_RUN),
             |p| events.push(p),
         )
         .unwrap();
         assert_eq!(res.errors.len(), 1);
+        assert_eq!(res.failed_paths.len(), 1);
         assert_eq!(res.succeeded, [valid]);
         assert_eq!(res.created_paths, [dest.join("one").display().to_string()]);
         assert!(events.last().unwrap().finished);
+        assert_eq!(events.last().unwrap().overall_total, 2);
+    }
+
+    #[test]
+    fn pause_flag_blocks_copy_until_resumed() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("big.bin");
+        let dst = dir.path().join("out.bin");
+        fs::write(&src, vec![7u8; 4 * 1024 * 1024]).unwrap();
+        let stop = std::sync::Arc::new(JobState::new(STATE_PAUSED));
+        let s2 = stop.clone();
+        let dst_copy = dst.clone();
+        let handle = std::thread::spawn(move || {
+            let mut events = vec![];
+            let res = staged_transfer(&src, &dst_copy, false, &mut job(&s2, &mut |p| events.push(p)));
+            (res, events)
+        });
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(!dst.exists());
+        stop.store(STATE_RUN, Ordering::Relaxed);
+        let (result, events) = handle.join().unwrap();
+        result.unwrap();
+        assert!(dst.exists());
+        assert!(events.iter().any(|p| p.paused), "pause state should be emitted");
     }
 }

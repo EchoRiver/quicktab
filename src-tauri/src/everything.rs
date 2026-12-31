@@ -127,6 +127,8 @@ unsafe extern "system" fn ipc_wnd_proc(
                     path: full_path,
                     is_dir,
                     size,
+                    line: None,
+                    snippet: None,
                 });
             }
 
@@ -311,6 +313,8 @@ pub fn query_everything_cli(root: &str, query: &str, limit: usize) -> Option<Vec
                 path: p.to_string(),
                 is_dir,
                 size,
+                line: None,
+                snippet: None,
             });
             if items.len() >= limit {
                 break;
