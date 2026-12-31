@@ -191,15 +191,15 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
       role="dialog"
       aria-modal="true"
       aria-label={`快速预览：${entry.name}`}
-      className="fixed inset-0 z-50 flex justify-end"
+      className="fixed inset-0 z-50 flex items-center justify-center p-6"
       onClick={onClose}
     >
-      <div className="absolute inset-0" style={{ background: "rgba(0, 0, 0, 0.42)" }} />
+      <div className="absolute inset-0" style={{ background: "rgba(0, 0, 0, 0.48)" }} />
       <div
-        className="relative z-10 h-full w-[min(780px,62vw)] min-w-[440px] max-w-full flex flex-col rounded-l-xl overflow-hidden"
+        className="relative z-10 w-full max-w-4xl max-h-[85vh] flex flex-col rounded-xl overflow-hidden"
         style={{
           background: "var(--tf-elevated)",
-          borderLeft: "1px solid var(--tf-border)",
+          border: "1px solid var(--tf-border)",
           boxShadow: "var(--tf-shadow)",
         }}
         onClick={(e) => e.stopPropagation()}
@@ -428,7 +428,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
                   style={{
                     width: `${zoom * 100}%`,
                     maxWidth: zoom <= 1 ? "100%" : "none",
-                    maxHeight: zoom <= 1 ? "100%" : "none",
+                    maxHeight: zoom <= 1 ? "68vh" : "none",
                     imageRendering: zoom >= 2 ? "pixelated" : undefined,
                   }}
                 />

@@ -204,6 +204,20 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             </>
           )}
 
+          {sep("s-archive")}
+          {!menu.target.isDir && isArchiveExt(menu.target.extension) && (
+            <>
+              {heading("解压")}
+              {item("extractHere", "解压到当前文件夹", { icon: <FileArchive size={14} /> })}
+              {item("extractToFolder", `解压到“${stripExtension(menu.target.name, false)}”文件夹`, {
+                icon: <FileArchive size={14} />,
+              })}
+            </>
+          )}
+          {item("compressZip", selectedCount > 1 ? `将 ${selectedCount} 项压缩为 ZIP` : "压缩为 ZIP", {
+            icon: <Archive size={14} />,
+          })}
+
           {sep("s1")}
           {item("copy", "复制", { icon: <Copy size={14} />, hint: "Ctrl+C" })}
           {item("cut", "剪切", { icon: <Scissors size={14} />, hint: "Ctrl+X" })}
@@ -215,20 +229,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             hint: "F2",
           })}
           {item("delete", "移入回收站", { icon: <Trash2 size={14} />, hint: "Del", danger: true })}
-
-          {sep("s-archive")}
-          {heading(menu.target.isDir ? "压缩" : isArchiveExt(menu.target.extension) ? "压缩与解压" : "压缩")}
-          {item("compressZip", selectedCount > 1 ? `将 ${selectedCount} 项压缩为 ZIP` : "压缩为 ZIP", {
-            icon: <Archive size={14} />,
-          })}
-          {!menu.target.isDir && isArchiveExt(menu.target.extension) && (
-            <>
-              {item("extractHere", "解压到当前文件夹", { icon: <FileArchive size={14} /> })}
-              {item("extractToFolder", `解压到“${stripExtension(menu.target.name, false)}”文件夹`, {
-                icon: <FileArchive size={14} />,
-              })}
-            </>
-          )}
 
           {sep("s2")}
           {heading("复制路径")}
