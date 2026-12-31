@@ -108,7 +108,7 @@ export function App() {
   const speedSamples = useRef<Record<string, { bytes: number; at: number }>>({});
   const systemDark = useSystemDark();
 
-  // Track maximized state to toggle rounded corners cleanly
+  // Hide the outer frame and resize handles when maximized.
   useEffect(() => {
     const win = getCurrentWindow();
     const syncMax = () => {
@@ -572,7 +572,7 @@ export function App() {
       style={{
         background: "var(--tf-chrome)",
         color: "var(--tf-text)",
-        border: isMaximized ? "none" : "1px solid var(--tf-border)",
+        border: isMaximized ? "none" : "1px solid var(--window-edge, var(--tf-border))",
       }}
     >
       {/* Frameless window resize handles (hidden when maximized) */}

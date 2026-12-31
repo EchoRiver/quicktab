@@ -1,10 +1,11 @@
 /* Windows 10 Explorer chrome, tuned for 100% scale in WebView2. */
 .theme-light {
+  --window-edge:#a8a8a8;
   --tf-chrome:#fff; --tf-text:#111; --tf-muted:#5b6470; --tf-border:#e5e5e5;
   --tf-hover:#e5f3ff; --tf-selected:#cce8ff; --tf-accent:#0067b4;
   --bar-edge:#d9d9d9; --section:#003399; --secondary:#415772;
 }
-.theme-dark { --bar-edge:#555b63; --section:#94caff; --secondary:#bbc7d8; }
+.theme-dark { --window-edge:#555; --bar-edge:#555b63; --section:#94caff; --secondary:#bbc7d8; }
 body {letter-spacing:normal; -webkit-font-smoothing:auto; text-rendering:auto}
 .classic-title,.classic-tree,.classic-address,.classic-status,.classic-columns,.computer,.explorer-menu,.tf-row {
   font: 12px/1.4 "Segoe UI","Microsoft YaHei UI",sans-serif;
