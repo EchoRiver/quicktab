@@ -15,7 +15,7 @@ fn open_zip(path: &str) -> Result<ZipArchive<File>, String> {
 }
 
 #[tauri::command]
-pub fn list_archive(path: String) -> Result<Vec<ArchiveEntry>, String> {
+pub fn archive_list(path: String) -> Result<Vec<ArchiveEntry>, String> {
     let mut archive = open_zip(&path)?;
     let len = archive.len();
     let mut entries = Vec::with_capacity(len.min(MAX_LIST_ENTRIES));
@@ -62,7 +62,7 @@ fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub fn extract_archive(path: String, dest_dir: String) -> Result<usize, String> {
+pub fn archive_extract(path: String, dest_dir: String) -> Result<usize, String> {
     let mut archive = open_zip(&path)?;
     let dest = Path::new(&dest_dir);
     if !dest.is_dir() {
@@ -139,7 +139,7 @@ fn add_path<W: Write + Seek>(
 }
 
 #[tauri::command]
-pub fn create_archive(dest_zip: String, sources: Vec<String>) -> Result<u64, String> {
+pub fn archive_create(dest_zip: String, sources: Vec<String>) -> Result<u64, String> {
     if sources.is_empty() {
         return Err("没有可压缩的项目".to_string());
     }
@@ -438,19 +438,19 @@ mod tests {
         fs::write(src.join("a.txt"), b"hello").unwrap();
         fs::write(src.join("sub").join("b.txt"), b"world").unwrap();
         let zip_path = dir.path().join("out.zip");
-        let total = create_archive(
+        let total = archive_create(
             zip_path.to_string_lossy().to_string(),
             vec![src.to_string_lossy().to_string()],
         )
         .unwrap();
         assert_eq!(total, 10);
-        let entries = list_archive(zip_path.to_string_lossy().to_string()).unwrap();
+        let entries = archive_list(zip_path.to_string_lossy().to_string()).unwrap();
         assert!(entries.iter().any(|e| e.name == "folder/a.txt" && e.size == 5));
         assert!(entries.iter().any(|e| e.is_dir));
 
         let out = dir.path().join("out");
         fs::create_dir(&out).unwrap();
-        let count = extract_archive(
+        let count = archive_extract(
             zip_path.to_string_lossy().to_string(),
             out.to_string_lossy().to_string(),
         )
@@ -465,7 +465,7 @@ mod tests {
         write_zip(&bad, &[("../evil.txt", "x")]);
         let out2 = dir.path().join("out2");
         fs::create_dir(&out2).unwrap();
-        assert!(extract_archive(
+        assert!(archive_extract(
             bad.to_string_lossy().to_string(),
             out2.to_string_lossy().to_string()
         )

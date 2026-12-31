@@ -257,7 +257,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   return (
     <div
-      className="flex items-center justify-between pl-2 h-9 gap-1 shrink-0 select-none relative"
+      className="flex items-center justify-between pl-2 h-10 gap-1 shrink-0 select-none relative"
       style={{
         background: "var(--tf-chrome)",
         borderBottom: "1px solid var(--tf-border)",
@@ -305,7 +305,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                     if (draggingPaths.length > 0) e.preventDefault();
                   }}
                   onDrop={(e) => handleTabDrop(e, pin.path)}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13.5px] font-normal transition cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[14px] font-normal transition cursor-pointer"
                   style={{
                     background: isActive ? "var(--tf-elevated)" : "transparent",
                     color: "var(--tf-text)",
@@ -377,7 +377,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   }
                 }}
                 title={tab.path}
-                className="group flex items-center gap-2 px-2.5 h-[30px] rounded-t-[3px] text-[12.5px] font-normal cursor-pointer transition min-w-[100px] max-w-[210px] shrink-0 hover:bg-[var(--tf-hover)]"
+                className="group flex items-center gap-2 px-2.5 h-[32px] rounded-t-[3px] text-[13.5px] font-normal cursor-pointer transition min-w-[110px] max-w-[230px] shrink-0 hover:bg-[var(--tf-hover)]"
                 style={{
                   background: isActive
                     ? "var(--tf-surface)"
@@ -489,7 +489,7 @@ export const TabBar: React.FC<TabBarProps> = ({
           <button
             onClick={toggleSplit}
             title="切换左右分屏 (Ctrl+E)"
-            className="flex items-center gap-1 px-2 py-1 rounded-[2px] text-[12.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
+            className="flex items-center gap-1 px-2 py-1 rounded-[2px] text-[13.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
             style={{
               color: splitEnabled ? "var(--tf-accent)" : "var(--tf-muted)",
               background: splitEnabled ? "var(--tf-accent-soft)" : "transparent",
@@ -504,7 +504,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               onClick={() => updateSettings({ syncBrowse: !settings.syncBrowse })}
               title={settings.syncBrowse ? "同步浏览已开启：两栏跟随同一目录（点击关闭）" : "同步浏览：两栏跟随同一目录"}
               aria-pressed={!!settings.syncBrowse}
-              className="flex items-center gap-1 px-2 py-1 rounded-[4px] text-[12.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
+              className="flex items-center gap-1 px-2 py-1 rounded-[4px] text-[13.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
               style={{
                 color: settings.syncBrowse ? "var(--tf-accent)" : "var(--tf-muted)",
                 background: settings.syncBrowse ? "var(--tf-accent-soft)" : "transparent",
@@ -521,7 +521,7 @@ export const TabBar: React.FC<TabBarProps> = ({
           <button
             onClick={onOpenWorkspaces}
             title="工作区"
-            className="flex items-center gap-1 px-2 py-1 rounded-[2px] text-[12.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
+            className="flex items-center gap-1 px-2 py-1 rounded-[2px] text-[13.5px] transition cursor-pointer hover:bg-[var(--tf-hover)]"
             style={{ color: "var(--tf-muted)" }}
           >
             <FolderKanban size={14} />
@@ -623,7 +623,7 @@ export const TabBar: React.FC<TabBarProps> = ({
       {/* Tab right-click context menu */}
       {tabMenu && (
         <div
-          className="fixed z-50 rounded-xl py-1.5 text-[13px] w-[156px] select-none"
+          className="fixed z-50 rounded-xl py-1.5 text-[14px] w-[172px] select-none"
           style={{
             left: Math.min(tabMenu.x, window.innerWidth - 168),
             top: Math.min(tabMenu.y, window.innerHeight - 214),
@@ -691,7 +691,7 @@ export const TabBar: React.FC<TabBarProps> = ({
       {/* Pinned folder quick color menu */}
       {pinMenu && (
         <div
-          className="fixed z-50 rounded-xl py-2 text-[13px] min-w-[190px]"
+          className="fixed z-50 rounded-xl py-2 text-[14px] min-w-[204px]"
           style={{
             left: Math.min(pinMenu.x, window.innerWidth - 210),
             top: Math.min(pinMenu.y, window.innerHeight - 214),

@@ -534,7 +534,7 @@ export function App() {
   if (!hydrated) {
     return (
       <div
-        className="w-full h-full flex items-center justify-center text-[13px]"
+        className="w-full h-full flex items-center justify-center text-[14px]"
         style={{ background: "var(--tf-chrome)", color: "var(--tf-muted)" }}
       >
         正在加载 QuickTab...
@@ -685,7 +685,7 @@ export function App() {
             return (
               <div
                 key={transfer.jobId}
-                className="rounded-xl p-3.5 text-[13px] space-y-2"
+                className="rounded-xl p-3.5 text-[14px] space-y-2"
                 style={{
                   background: "var(--tf-elevated)",
                   border: "1px solid var(--tf-border)",
@@ -754,7 +754,7 @@ export function App() {
       {/* Pointer-based internal drag floating badge */}
       {dragCursor && draggingPaths.length > 0 && (
         <div
-          className="fixed z-[9999] pointer-events-none flex items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap"
+          className="fixed z-[9999] pointer-events-none flex items-center gap-2 px-3 py-1.5 rounded-lg text-[14px] whitespace-nowrap"
           style={{
             left: dragCursor.x + 14,
             top: dragCursor.y + 14,
@@ -805,7 +805,7 @@ export function App() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full text-[13px] font-semibold flex items-center gap-2 max-w-[70vw]"
+          className="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full text-[14px] font-semibold flex items-center gap-2 max-w-[70vw]"
           style={{
             background: "var(--tf-elevated)",
             border: `1px solid ${

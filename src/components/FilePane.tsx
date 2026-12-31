@@ -82,41 +82,41 @@ interface FilePaneProps {
   pathInputRef?: React.RefObject<HTMLInputElement>;
 }
 
-const ROW_HEIGHT = 26;
-const GRID_ROW_HEIGHT = 176;
+const ROW_HEIGHT = 30;
+const GRID_ROW_HEIGHT = 188;
 const IMAGE_EXTS = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"];
-const DEFAULT_COLS: ColumnWidths = { type: 132, modified: 150, size: 88 };
+const DEFAULT_COLS: ColumnWidths = { type: 148, modified: 156, size: 96 };
 const folderSizeCache = new Map<string, number>();
 
 function getFileIcon(entry: FileEntry, pinColor?: string) {
   if (entry.isDir) {
-    return <FolderIcon size={16} color={pinColor} />;
+    return <FolderIcon size={18} color={pinColor} />;
   }
   const e = entry.extension;
   if (IMAGE_EXTS.includes(e)) {
-    return <FileImage size={17} className="shrink-0" style={{ color: "#10B981" }} />;
+    return <FileImage size={18} className="shrink-0" style={{ color: "#10B981" }} />;
   }
   if (["mp4", "webm", "mov", "mkv", "avi"].includes(e)) {
-    return <FileVideo size={17} className="shrink-0" style={{ color: "#8B5CF6" }} />;
+    return <FileVideo size={18} className="shrink-0" style={{ color: "#8B5CF6" }} />;
   }
   if (["mp3", "wav", "ogg", "m4a", "flac"].includes(e)) {
-    return <FileAudio size={17} className="shrink-0" style={{ color: "#D97706" }} />;
+    return <FileAudio size={18} className="shrink-0" style={{ color: "#D97706" }} />;
   }
   if (["zip", "rar", "7z", "tar", "gz", "iso"].includes(e)) {
-    return <FileArchive size={17} className="shrink-0" style={{ color: "#B45309" }} />;
+    return <FileArchive size={18} className="shrink-0" style={{ color: "#B45309" }} />;
   }
   if (["xls", "xlsx", "csv", "tsv"].includes(e)) {
-    return <FileSpreadsheet size={17} className="shrink-0" style={{ color: "#059669" }} />;
+    return <FileSpreadsheet size={18} className="shrink-0" style={{ color: "#059669" }} />;
   }
   if (
     ["ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rs", "go", "java", "c", "cpp", "cs", "json", "html", "htm", "css", "scss", "sql", "sh", "bat", "cmd", "ps1", "xml", "yaml", "yml", "toml"].includes(e)
   ) {
-    return <FileCode2 size={17} className="shrink-0" style={{ color: "#3B82F6" }} />;
+    return <FileCode2 size={18} className="shrink-0" style={{ color: "#3B82F6" }} />;
   }
   if (["md", "txt", "log", "pdf", "doc", "docx", "rtf", "ppt", "pptx", "ini", "conf", "cfg", "env"].includes(e)) {
-    return <FileText size={17} className="shrink-0" style={{ color: "var(--tf-muted)" }} />;
+    return <FileText size={18} className="shrink-0" style={{ color: "var(--tf-muted)" }} />;
   }
-  return <File size={17} className="shrink-0" style={{ color: "var(--tf-muted)" }} />;
+  return <File size={18} className="shrink-0" style={{ color: "var(--tf-muted)" }} />;
 }
 
 function nextFreeName(entries: FileEntry[], base: string, ext = ""): string {
@@ -183,7 +183,7 @@ const PropertiesDialog: React.FC<{
   };
 
   const row = (label: string, value: React.ReactNode) => (
-    <div className="grid grid-cols-[88px_1fr] gap-2 py-1 text-[13px]">
+    <div className="grid grid-cols-[96px_1fr] gap-2 py-1 text-[14px]">
       <span style={{ color: "var(--tf-muted)" }}>{label}</span>
       <span className="break-all select-text">{value}</span>
     </div>
@@ -201,7 +201,7 @@ const PropertiesDialog: React.FC<{
         <div className="space-y-1">
           <div className="flex items-center gap-2.5 pb-2 mb-2" style={{ borderBottom: "1px solid var(--tf-border)" }}>
             {getFileIcon(entry)}
-            <span className="font-semibold truncate text-[14px]">{details.name}</span>
+            <span className="font-semibold truncate text-[15px]">{details.name}</span>
           </div>
           {row("类型", describeFileType(entry.extension, details.isDir))}
           {row(
@@ -226,8 +226,8 @@ const PropertiesDialog: React.FC<{
           {row("访问时间", formatDateTime(details.accessedMs))}
           {row("链接/重解析点", details.isReparse ? "是" : "否")}
           <div className="pt-2 mt-2 space-y-2" style={{ borderTop: "1px solid var(--tf-border)" }}>
-            <div className="text-[13px] font-semibold">属性</div>
-            <div className="flex flex-wrap gap-4 text-[13px]">
+            <div className="text-[14px] font-semibold">属性</div>
+            <div className="flex flex-wrap gap-4 text-[14px]">
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input type="checkbox" checked={readonly} onChange={(e) => setReadonly(e.target.checked)} className="accent-[var(--tf-accent)]" />
                 只读
@@ -252,7 +252,7 @@ const PropertiesDialog: React.FC<{
               <div className="flex gap-2">
                 <button
                   type="button"
-                  className="px-3 h-8 rounded-md text-[13px] cursor-pointer hover:bg-[var(--tf-hover)]"
+                  className="px-3 h-8 rounded-md text-[14px] cursor-pointer hover:bg-[var(--tf-hover)]"
                   style={{ color: "var(--tf-muted)" }}
                   onClick={onClose}
                 >
@@ -261,7 +261,7 @@ const PropertiesDialog: React.FC<{
                 <button
                   type="button"
                   disabled={!dirty || saving}
-                  className="px-3 h-8 rounded-md text-[13px] font-semibold cursor-pointer disabled:opacity-40"
+                  className="px-3 h-8 rounded-md text-[14px] font-semibold cursor-pointer disabled:opacity-40"
                   style={{ background: "var(--tf-accent)", color: "#fff" }}
                   onClick={() => void applyAttributes()}
                 >
@@ -1594,7 +1594,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
       <GitBranch size={12} className="shrink-0" />
       <span className="max-w-[110px] truncate">{gitInfo.branch}</span>
       {gitInfo.dirtyCount > 0 && (
-        <span className="px-1 rounded text-[11px] font-semibold tabular" style={{ color: "#d97706" }}>
+        <span className="px-1 rounded text-[12px] font-semibold tabular" style={{ color: "#d97706" }}>
           •{gitInfo.dirtyCount}
         </span>
       )}
@@ -1629,7 +1629,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
       {/* Right pane mini tab strip when split enabled (same capabilities as the left strip) */}
       {splitEnabled && paneId === "right" && (
         <div
-          className="flex items-center gap-0.5 px-2 h-9 overflow-x-auto text-[12.5px] shrink-0"
+          className="flex items-center gap-0.5 px-2 h-10 overflow-x-auto text-[13.5px] shrink-0"
           style={{
             background: "var(--tf-chrome)",
             borderBottom: "1px solid var(--tf-border)",
@@ -1689,7 +1689,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                   e.stopPropagation();
                   setRightTabMenu({ x: e.clientX, y: e.clientY, tabId: t.id, idx });
                 }}
-                className="group flex items-center gap-1.5 px-2.5 h-[30px] rounded-t-md cursor-pointer shrink-0 min-w-[92px] max-w-[190px] hover:bg-[var(--tf-hover)]"
+                className="group flex items-center gap-1.5 px-2.5 h-[32px] rounded-t-md cursor-pointer shrink-0 min-w-[104px] max-w-[208px] hover:bg-[var(--tf-hover)]"
                 style={{
                   background: active ? "var(--tf-surface)" : "transparent",
                   color: active ? "var(--tf-text)" : "var(--tf-muted)",
@@ -1784,7 +1784,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
           </button>
           {showHistory && (
             <div
-              className="absolute left-0 top-9 z-40 w-[320px] max-h-[320px] overflow-y-auto rounded-lg py-1 text-[13px]"
+              className="absolute left-0 top-9 z-40 w-[320px] max-h-[320px] overflow-y-auto rounded-lg py-1 text-[14px]"
               style={{
                 background: "var(--tf-elevated)",
                 border: "1px solid var(--tf-border)",
@@ -1825,7 +1825,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
         </div>
 
         <div
-          className="flex-1 min-w-0 h-8 px-2 rounded-lg flex items-center text-[13px] overflow-hidden cursor-text"
+          className="flex-1 min-w-0 h-9 px-2 rounded-lg flex items-center text-[14px] overflow-hidden cursor-text"
           style={{
             background: "var(--tf-surface)",
             border: "1px solid var(--tf-border)",
@@ -1884,7 +1884,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                   }
                 }
               }}
-              className="w-full bg-transparent outline-none text-[13.5px]"
+              className="w-full bg-transparent outline-none text-[14px]"
               style={{ color: "var(--tf-text)" }}
             />
           ) : (
@@ -1932,7 +1932,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
         {showSiblings && !editingPath && (
           <div
             data-popover
-            className="absolute z-40 w-[300px] max-h-[340px] overflow-y-auto rounded-lg py-1 text-[13px]"
+            className="absolute z-40 w-[300px] max-h-[340px] overflow-y-auto rounded-lg py-1 text-[14px]"
             style={{
               right: 220,
               top: 42,
@@ -1971,7 +1971,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
         )}
 
         {/* Filter input */}
-        <div ref={filterContainerRef} className="relative w-40 xl:w-52 shrink-0">
+        <div ref={filterContainerRef} className="relative w-44 xl:w-60 shrink-0">
           <Search
             size={15}
             className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -1989,7 +1989,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
               }
             }}
             placeholder="过滤当前目录 (Ctrl+F)"
-            className="w-full h-8 pl-7 pr-6 rounded-lg text-[12.5px] outline-none placeholder:text-[var(--tf-muted)]"
+            className="w-full h-9 pl-7 pr-6 rounded-lg text-[13.5px] outline-none placeholder:text-[var(--tf-muted)]"
             style={{
               background: "var(--tf-surface)",
               border: "1px solid var(--tf-border)",
@@ -2067,7 +2067,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
       {/* Column headers (List view only) */}
       {settings.viewMode === "list" && (
         <div
-          className="flex items-center px-3 h-7 text-[12px] shrink-0 select-none"
+          className="flex items-center px-3 h-8 text-[13px] shrink-0 select-none"
           style={{
             color: "var(--tf-muted)",
             borderBottom: "1px solid var(--tf-border)",
@@ -2081,7 +2081,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
           >
             名称{sortIndicator("name")}
           </button>
-          {visibleCols.type && (
+          {visibleCols.type && showType && (
             <button
               onClick={() => setSort("type", paneId)}
               className="relative h-full shrink-0 text-left pl-2 pr-1 cursor-pointer hover:bg-[var(--tf-hover)]"
@@ -2103,7 +2103,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
               />
             </button>
           )}
-          {visibleCols.modified && (
+          {visibleCols.modified && showDate && (
             <button
               onClick={() => setSort("modified", paneId)}
               className="relative h-full shrink-0 text-left pl-2 pr-1 cursor-pointer hover:bg-[var(--tf-hover)]"
@@ -2153,7 +2153,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
       {/* Inline creation row */}
       {creating && (
         <div
-          className="flex items-center gap-2 px-3 h-9 text-[13px] shrink-0"
+          className="flex items-center gap-2 px-3 h-10 text-[14px] shrink-0"
           style={{ background: "var(--tf-accent-soft)", borderBottom: "1px solid var(--tf-border)" }}
         >
           {creating.isDir ? (
@@ -2181,7 +2181,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                 setCreating(null);
               }
             }}
-            className="w-72 h-7 px-2 rounded-md outline-none text-[13px]"
+            className="w-72 h-8 px-2 rounded-md outline-none text-[14px]"
             style={{
               background: "var(--tf-surface)",
               border: "1px solid var(--tf-accent)",
@@ -2239,11 +2239,11 @@ export const FilePane: React.FC<FilePaneProps> = ({
         }}
       >
         {error ? (
-          <div className="p-8 flex flex-col items-center gap-3 text-center text-[13px]" style={{ color: "var(--tf-danger)" }}>
+          <div className="p-8 flex flex-col items-center gap-3 text-center text-[14px]" style={{ color: "var(--tf-danger)" }}>
             <div className="break-all max-w-[520px]" role="alert">{error}</div>
             <div className="flex gap-2">
               <button
-                className="px-3 h-8 rounded-md text-[13px] font-semibold cursor-pointer"
+                className="px-3 h-8 rounded-md text-[14px] font-semibold cursor-pointer"
                 style={{ background: "var(--tf-accent)", color: "#fff" }}
                 onClick={() => void loadDir()}
               >
@@ -2251,7 +2251,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
               </button>
               {canUp && (
                 <button
-                  className="px-3 h-8 rounded-md text-[13px] cursor-pointer"
+                  className="px-3 h-8 rounded-md text-[14px] cursor-pointer"
                   style={{ border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
                   onClick={() => goUp(paneId)}
                 >
@@ -2263,7 +2263,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
         ) : visibleEntries.length === 0 && !loading ? (
           <div
             data-blank="1"
-            className="p-10 text-center text-[13.5px] h-full"
+            className="p-10 text-center text-[14px] h-full"
             style={{ color: "var(--tf-muted)" }}
           >
             {tab.filter ? `没有匹配 “${tab.filter}” 的文件` : "此文件夹为空（双击空白处返回上级）"}
@@ -2350,7 +2350,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                           {gitCode && (
                             <span
                               title={`Git: ${gitCode}`}
-                              className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[11px] font-semibold leading-none tabular"
+                              className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[12px] font-semibold leading-none tabular"
                               style={{
                                 color: gitColor,
                                 background: "var(--tf-elevated)",
@@ -2364,7 +2364,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                         {renamingPath === entry.path ? (
                           <input
                             ref={renameInputRef}
-                            className="w-full text-center text-[13px] border rounded outline-none"
+                            className="w-full text-center text-[14px] border rounded outline-none h-6"
                             value={renameDraft}
                             onChange={(e) => setRenameDraft(e.target.value)}
                             onClick={(e) => e.stopPropagation()}
@@ -2377,11 +2377,11 @@ export const FilePane: React.FC<FilePaneProps> = ({
                           />
                         ) : (
                           <>
-                            <div className="w-full text-center text-[13px] truncate" title={entry.name}>
+                            <div className="w-full text-center text-[14px] truncate" title={entry.name}>
                               {entry.name}
                             </div>
                             <div
-                              className="w-full text-center text-[11px] truncate tabular"
+                              className="w-full text-center text-[12px] truncate tabular"
                               style={{ color: "var(--tf-muted)" }}
                             >
                               {entry.isDir
@@ -2446,7 +2446,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                     void handleOpenEntry(entry);
                   }}
                   onContextMenu={(e) => void handleRowContextMenu(e, entry)}
-                  className={`tf-row ${isSelected ? "is-selected" : ""} ${!isFocused ? "is-inactive" : ""} flex items-center px-3 text-[13px] cursor-pointer`}
+                  className={`tf-row ${isSelected ? "is-selected" : ""} ${!isFocused ? "is-inactive" : ""} flex items-center px-3 text-[14px] cursor-pointer`}
                   style={{
                     position: "absolute",
                     top: 0,
@@ -2480,7 +2480,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                           if (e.key === "Escape") setRenamingPath(null);
                         }}
                         onClick={(e) => e.stopPropagation()}
-                        className="flex-1 min-w-0 px-1.5 py-0.5 rounded outline-none text-[13.5px]"
+                        className="flex-1 min-w-0 px-1.5 py-0.5 rounded outline-none text-[14px]"
                         style={{
                           background: "var(--tf-chrome)",
                           border: "1px solid var(--tf-accent)",
@@ -2500,7 +2500,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                         {gitCode && (
                           <span
                             title={`Git: ${gitCode}`}
-                            className="shrink-0 text-[11px] font-semibold px-1 rounded leading-tight tabular"
+                            className="shrink-0 text-[12px] font-semibold px-1 rounded leading-tight tabular"
                             style={{ color: gitColor }}
                           >
                             {gitCode}
@@ -2509,18 +2509,18 @@ export const FilePane: React.FC<FilePaneProps> = ({
                       </span>
                     )}
                   </div>
-                  {visibleCols.type && (
+                  {visibleCols.type && showType && (
                     <div
-                      className="shrink-0 px-2 truncate text-[12.5px]"
+                      className="shrink-0 px-2 truncate text-[13.5px]"
                       style={{ color: "var(--tf-muted)", width: colWidths.type }}
                       title={entry.extension ? `.${entry.extension}` : undefined}
                     >
                       {describeFileType(entry.extension, entry.isDir)}
                     </div>
                   )}
-                  {visibleCols.modified && (
+                  {visibleCols.modified && showDate && (
                     <div
-                      className="shrink-0 px-2 tabular text-[12.5px] truncate"
+                      className="shrink-0 px-2 tabular text-[13.5px] truncate"
                       style={{ color: "var(--tf-muted)", width: colWidths.modified }}
                     >
                       {formatDate(entry.modifiedMs)}
@@ -2528,7 +2528,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                   )}
                   {visibleCols.size && (
                     <div
-                      className="shrink-0 pl-2 text-right tabular text-[12.5px] truncate"
+                      className="shrink-0 pl-2 text-right tabular text-[13.5px] truncate"
                       style={{ color: "var(--tf-muted)", width: colWidths.size }}
                     >
                       {entry.isDir
@@ -2547,7 +2547,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
 
       {/* Bottom status bar */}
       <div
-        className="flex items-center justify-between px-4 py-2 text-[12.5px] tabular shrink-0 select-none"
+        className="flex items-center justify-between px-4 py-2 text-[13.5px] tabular shrink-0 select-none"
         style={{
           background: "var(--tf-chrome)",
           borderTop: "1px solid var(--tf-border)",
@@ -2588,9 +2588,9 @@ export const FilePane: React.FC<FilePaneProps> = ({
         return (
           <div
             role="menu"
-            className="fixed z-50 rounded-lg py-1 text-[13px] w-[172px] select-none"
+            className="fixed z-50 rounded-lg py-1 text-[14px] w-[184px] select-none"
             style={{
-              left: Math.min(rightTabMenu.x, window.innerWidth - 184),
+              left: Math.min(rightTabMenu.x, window.innerWidth - 196),
               top: Math.min(rightTabMenu.y, window.innerHeight - 230),
               background: "var(--tf-elevated)",
               border: "1px solid var(--tf-border)",

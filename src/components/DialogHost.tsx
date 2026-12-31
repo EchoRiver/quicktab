@@ -47,7 +47,7 @@ export const DialogHost: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <div
-              className="flex items-center gap-2 px-4 py-3 text-[13.5px] font-semibold"
+              className="flex items-center gap-2 px-4 py-3 text-[14px] font-semibold"
               style={{
                 background: "var(--tf-chrome)",
                 borderBottom: "1px solid var(--tf-border)",
@@ -58,7 +58,7 @@ export const DialogHost: React.FC = () => {
               )}
               <span>{confirm.title}</span>
             </div>
-            <div className="px-4 py-3.5 text-[13px] space-y-2">
+            <div className="px-4 py-3.5 text-[14px] space-y-2">
               <p className="m-0 leading-relaxed">{confirm.message}</p>
               {confirm.detail && (
                 <p
@@ -75,7 +75,7 @@ export const DialogHost: React.FC = () => {
             >
               <button
                 type="button"
-                className="px-3 h-8 rounded-md text-[13px] cursor-pointer hover:bg-[var(--tf-hover)]"
+                className="px-3 h-8 rounded-md text-[14px] cursor-pointer hover:bg-[var(--tf-hover)]"
                 style={{ color: "var(--tf-muted)" }}
                 onClick={() => settleConfirm(false)}
               >
@@ -84,7 +84,7 @@ export const DialogHost: React.FC = () => {
               <button
                 type="button"
                 autoFocus
-                className="px-3 h-8 rounded-md text-[13px] font-semibold cursor-pointer"
+                className="px-3 h-8 rounded-md text-[14px] font-semibold cursor-pointer"
                 style={{
                   background: confirm.danger ? "var(--tf-danger)" : "var(--tf-accent)",
                   color: "#fff",
@@ -165,7 +165,7 @@ const ConflictDialogBody: React.FC<{
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="flex items-center gap-2 px-4 py-3 text-[13.5px] font-semibold"
+          className="flex items-center gap-2 px-4 py-3 text-[14px] font-semibold"
           style={{ background: "var(--tf-chrome)", borderBottom: "1px solid var(--tf-border)" }}
         >
           <AlertTriangle size={15} style={{ color: "#d97706" }} />
@@ -210,7 +210,7 @@ const ConflictDialogBody: React.FC<{
                   {opt.icon}
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-semibold">{opt.title}</span>
+                  <span className="block text-[14px] font-semibold">{opt.title}</span>
                   <span className="block text-xs leading-relaxed" style={{ color: "var(--tf-muted)" }}>
                     {opt.desc}
                   </span>
@@ -225,7 +225,7 @@ const ConflictDialogBody: React.FC<{
         >
           <button
             type="button"
-            className="px-3 h-8 rounded-md text-[13px] cursor-pointer hover:bg-[var(--tf-hover)]"
+            className="px-3 h-8 rounded-md text-[14px] cursor-pointer hover:bg-[var(--tf-hover)]"
             style={{ color: "var(--tf-muted)" }}
             onClick={() => onSettle(null)}
           >
@@ -233,7 +233,7 @@ const ConflictDialogBody: React.FC<{
           </button>
           <button
             type="button"
-            className="px-3.5 h-8 rounded-md text-[13px] font-semibold cursor-pointer"
+            className="px-3.5 h-8 rounded-md text-[14px] font-semibold cursor-pointer"
             style={{
               background: choice === "overwrite" ? "var(--tf-danger)" : "var(--tf-accent)",
               color: "#fff",

@@ -52,7 +52,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
   const [viewMode, setViewMode] = useState<"rendered" | "source">("rendered");
   const [copied, setCopied] = useState(false);
   const [zoom, setZoom] = useState(1);
-  const [fontSize, setFontSize] = useState(13);
+  const [fontSize, setFontSize] = useState(14);
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState("");
   const [saving, setSaving] = useState(false);
@@ -206,7 +206,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
       >
         {/* Header */}
         <div
-          className="flex items-center justify-between px-4 py-2.5 text-[13px] shrink-0 gap-3"
+          className="flex items-center justify-between px-4 py-2.5 text-[14px] shrink-0 gap-3"
           style={{
             background: "var(--tf-chrome)",
             borderBottom: "1px solid var(--tf-border)",
@@ -224,7 +224,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
             </span>
             {encoding && !editing && (
               <span
-                className="text-[11px] px-1.5 py-0.5 rounded shrink-0"
+                className="text-[12px] px-1.5 py-0.5 rounded shrink-0"
                 title="按内容自动探测的文本编码"
                 style={{ color: "var(--tf-muted)", border: "1px solid var(--tf-border)" }}
               >
@@ -389,7 +389,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
               </span>
               <div className="flex gap-2">
                 <button
-                  className="px-3 h-8 rounded-md text-[13px] cursor-pointer hover:bg-[var(--tf-hover)]"
+                  className="px-3 h-8 rounded-md text-[14px] cursor-pointer hover:bg-[var(--tf-hover)]"
                   style={{ color: "var(--tf-muted)" }}
                   disabled={saving}
                   onClick={() => setEditing(false)}
@@ -397,7 +397,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
                   取消
                 </button>
                 <button
-                  className="flex items-center gap-1 px-3 h-8 rounded-md text-[13px] font-semibold cursor-pointer disabled:opacity-50"
+                  className="flex items-center gap-1 px-3 h-8 rounded-md text-[14px] font-semibold cursor-pointer disabled:opacity-50"
                   style={{ background: "var(--tf-accent)", color: "#fff" }}
                   disabled={saving}
                   onClick={() => void saveEdit()}
@@ -413,7 +413,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
             style={{ background: "var(--tf-surface)" }}
           >
             {!isTextBased && kind !== "archive" && kind !== "office" && error && (
-              <div role="alert" className="text-[13px]" style={{ color: "var(--tf-danger)" }}>{error}</div>
+              <div role="alert" className="text-[14px]" style={{ color: "var(--tf-danger)" }}>{error}</div>
             )}
             {assetUrl && kind === "image" && (
               <div
@@ -457,7 +457,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
             {kind === "archive" && (
               <div className="w-full self-start space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="text-[13px]" style={{ color: "var(--tf-muted)" }}>
+                  <div className="text-[14px]" style={{ color: "var(--tf-muted)" }}>
                     {loading
                       ? "正在读取压缩包目录…"
                       : archiveEntries
@@ -467,14 +467,14 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
                   {!loading && !error && archiveEntries && (
                     <div className="flex gap-2">
                       <button
-                        className="px-3 h-8 rounded-md text-[13px] cursor-pointer"
+                        className="px-3 h-8 rounded-md text-[14px] cursor-pointer"
                         style={{ border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
                         onClick={() => void extractTo(true)}
                       >
                         解压到“{stripExtension(entry.name, false)}”文件夹
                       </button>
                       <button
-                        className="px-3 h-8 rounded-md text-[13px] font-semibold cursor-pointer"
+                        className="px-3 h-8 rounded-md text-[14px] font-semibold cursor-pointer"
                         style={{ background: "var(--tf-accent)", color: "#fff" }}
                         onClick={() => void extractTo(false)}
                       >
@@ -484,13 +484,13 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
                   )}
                 </div>
                 {error && (
-                  <div className="text-[13px] p-3 rounded-md" style={{ color: "var(--tf-danger)", background: "var(--tf-chrome)" }}>
+                  <div className="text-[14px] p-3 rounded-md" style={{ color: "var(--tf-danger)", background: "var(--tf-chrome)" }}>
                     {error}
                   </div>
                 )}
                 {archiveEntries && (
                   <div
-                    className="rounded-lg overflow-hidden text-[13px]"
+                    className="rounded-lg overflow-hidden text-[14px]"
                     style={{ border: "1px solid var(--tf-border)" }}
                   >
                     <div
@@ -537,16 +537,16 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
                   文本摘要预览（仅提取文字内容，不保留排版、图片与公式；完整效果请用外部程序打开）
                 </div>
                 {loading ? (
-                  <div className="text-[13px] py-6 text-center" style={{ color: "var(--tf-muted)" }}>
+                  <div className="text-[14px] py-6 text-center" style={{ color: "var(--tf-muted)" }}>
                     正在解析文档…
                   </div>
                 ) : error ? (
-                  <div className="text-[13px] py-6 text-center" role="alert" style={{ color: "var(--tf-danger)" }}>
+                  <div className="text-[14px] py-6 text-center" role="alert" style={{ color: "var(--tf-danger)" }}>
                     {error}
                   </div>
                 ) : (
                   <pre
-                    className="m-0 p-3.5 rounded-lg text-[13px] leading-[1.65] whitespace-pre-wrap break-words select-text"
+                    className="m-0 p-3.5 rounded-lg text-[14px] leading-[1.65] whitespace-pre-wrap break-words select-text"
                     style={{
                       background: "var(--tf-chrome)",
                       border: "1px solid var(--tf-border)",
@@ -563,12 +563,12 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
             {isTextBased && (
               <div className="w-full h-full self-start">
                 {loading && (
-                  <div className="text-[13px] py-6 text-center" style={{ color: "var(--tf-muted)" }}>
+                  <div className="text-[14px] py-6 text-center" style={{ color: "var(--tf-muted)" }}>
                     加载中...
                   </div>
                 )}
                 {error && (
-                  <div className="text-[13px] py-6 text-center" style={{ color: "var(--tf-danger)" }}>
+                  <div className="text-[14px] py-6 text-center" style={{ color: "var(--tf-danger)" }}>
                     {error}
                   </div>
                 )}
@@ -576,14 +576,14 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
                   <>
                     {truncated && (
                       <div
-                        className="text-[13px] mb-2 px-2.5 py-1 rounded"
+                        className="text-[14px] mb-2 px-2.5 py-1 rounded"
                         style={{ background: "var(--tf-accent-soft)", color: "var(--tf-accent)" }}
                       >
                         文件较大，仅预览前 512 KB 内容（为防截断文件，暂不支持编辑）
                       </div>
                     )}
                     {!text ? (
-                      <div className="text-[13px] py-6 text-center" style={{ color: "var(--tf-muted)" }}>
+                      <div className="text-[14px] py-6 text-center" style={{ color: "var(--tf-muted)" }}>
                         (空文件)
                       </div>
                     ) : viewMode === "source" || kind === "text" ? (
@@ -613,20 +613,20 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({ entry, onClose }) =>
             {kind === "none" && (
               <div className="text-center space-y-3">
                 <div className="text-sm font-semibold">{entry.name}</div>
-                <div className="text-[13px]" style={{ color: "var(--tf-muted)" }}>
+                <div className="text-[14px]" style={{ color: "var(--tf-muted)" }}>
                   暂不支持内嵌预览此格式（.{entry.extension || "未知"}），可直接使用默认程序或选择其他程序打开
                 </div>
                 <div className="flex items-center justify-center gap-2">
                   <button
                     onClick={() => void api.openPath(entry.path)}
-                    className="px-4 py-1.5 rounded-md text-[13px] font-semibold cursor-pointer"
+                    className="px-4 py-1.5 rounded-md text-[14px] font-semibold cursor-pointer"
                     style={{ background: "var(--tf-accent)", color: "#fff" }}
                   >
                     用系统默认程序打开
                   </button>
                   <button
                     onClick={() => void api.openWith(entry.path)}
-                    className="px-4 py-1.5 rounded-md text-[13px] cursor-pointer"
+                    className="px-4 py-1.5 rounded-md text-[14px] cursor-pointer"
                     style={{ border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
                   >
                     打开方式…

@@ -25,7 +25,7 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
       nodes.push(
         <code
           key={k}
-          className="px-1.5 py-0.5 rounded text-[12.5px]"
+          className="px-1.5 py-0.5 rounded text-[13.5px]"
           style={{
             background: "var(--tf-chrome)",
             border: "1px solid var(--tf-border)",
@@ -128,7 +128,7 @@ const CodeBlock: React.FC<{ code: string; lang: string }> = ({ code, lang }) => 
         </button>
       </div>
       <pre
-        className="p-3.5 m-0 overflow-x-auto text-[13px] leading-[1.6]"
+        className="p-3.5 m-0 overflow-x-auto text-[14px] leading-[1.6]"
         style={{ color: "var(--tf-text)", fontFamily: MONO_FONT }}
       >
         {code}
@@ -221,7 +221,7 @@ export const MarkdownRenderer: React.FC<{ content: string }> = ({ content }) => 
         out.push(
           <blockquote
             key={`bq-${i}`}
-            className="my-3 pl-3.5 py-1.5 text-[13.5px] leading-[1.7] rounded-r"
+            className="my-3 pl-3.5 py-1.5 text-[14px] leading-[1.7] rounded-r"
             style={{
               borderLeft: "3px solid var(--tf-accent)",
               background: "var(--tf-chrome)",
@@ -261,7 +261,7 @@ export const MarkdownRenderer: React.FC<{ content: string }> = ({ content }) => 
             className="my-3 overflow-x-auto rounded-lg"
             style={{ border: "1px solid var(--tf-border)" }}
           >
-            <table className="w-full text-[13px] border-collapse">
+            <table className="w-full text-[14px] border-collapse">
               <thead>
                 <tr style={{ background: "var(--tf-chrome)" }}>
                   {headers.map((h, hi) => (
@@ -305,7 +305,7 @@ export const MarkdownRenderer: React.FC<{ content: string }> = ({ content }) => 
           i++;
         }
         out.push(
-          <ul key={`ul-${i}`} className="my-2 pl-5 space-y-1.5 list-disc text-[13.5px] leading-[1.7]">
+          <ul key={`ul-${i}`} className="my-2 pl-5 space-y-1.5 list-disc text-[14px] leading-[1.7]">
             {items.map((it, ii) => {
               const task = it.match(/^\[([ xX])\]\s+(.*)$/);
               if (task) {
@@ -336,7 +336,7 @@ export const MarkdownRenderer: React.FC<{ content: string }> = ({ content }) => 
           i++;
         }
         out.push(
-          <ol key={`ol-${i}`} className="my-2 pl-5 space-y-1.5 list-decimal text-[13.5px] leading-[1.7]">
+          <ol key={`ol-${i}`} className="my-2 pl-5 space-y-1.5 list-decimal text-[14px] leading-[1.7]">
             {items.map((it, ii) => (
               <li key={ii}>{renderInline(it, `ol-${i}-${ii}`)}</li>
             ))}
@@ -361,7 +361,7 @@ export const MarkdownRenderer: React.FC<{ content: string }> = ({ content }) => 
         i++;
       }
       out.push(
-        <p key={`p-${i}`} className="my-2 text-[13.5px] leading-[1.75]">
+        <p key={`p-${i}`} className="my-2 text-[14px] leading-[1.75]">
           {pLines.map((pl, pi) => (
             <React.Fragment key={pi}>
               {pi > 0 && <br />}
@@ -455,7 +455,7 @@ export const JsonRenderer: React.FC<{ content: string }> = ({ content }) => {
         </div>
       )}
       <div
-        className="rounded-lg p-3.5 overflow-x-auto text-[13px] leading-[1.6]"
+        className="rounded-lg p-3.5 overflow-x-auto text-[14px] leading-[1.6]"
         style={{
           background: "var(--tf-chrome)",
           border: "1px solid var(--tf-border)",
@@ -535,7 +535,7 @@ export const CsvRenderer: React.FC<{ content: string; isTsv: boolean }> = ({
 
   if (headers.length === 0) {
     return (
-      <div className="text-[13px] py-6 text-center" style={{ color: "var(--tf-muted)" }}>
+      <div className="text-[14px] py-6 text-center" style={{ color: "var(--tf-muted)" }}>
         （空表格）
       </div>
     );
@@ -558,7 +558,7 @@ export const CsvRenderer: React.FC<{ content: string; isTsv: boolean }> = ({
         className="overflow-auto rounded-lg max-h-[65vh]"
         style={{ border: "1px solid var(--tf-border)" }}
       >
-        <table className="w-full text-[13px] border-collapse">
+        <table className="w-full text-[14px] border-collapse">
           <thead className="sticky top-0" style={{ background: "var(--tf-chrome)" }}>
             <tr>
               <th
@@ -657,7 +657,7 @@ function renderCodeLine(line: string, keyPrefix: string, highlight: boolean): Re
   return out.length ? out : line || " ";
 }
 
-export const CodeLineRenderer: React.FC<{ content: string; fontSize?: number; highlight?: boolean }> = ({ content, fontSize = 13, highlight = false }) => {
+export const CodeLineRenderer: React.FC<{ content: string; fontSize?: number; highlight?: boolean }> = ({ content, fontSize = 14, highlight = false }) => {
   const lines = useMemo(() => content.replace(/\r\n/g, "\n").split("\n"), [content]);
 
   return (

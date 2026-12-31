@@ -41,7 +41,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({ title, onClose, children
       onClick={(e) => e.stopPropagation()}
     >
       <div
-        className="flex items-center justify-between px-4 py-2.5 text-[13px] font-semibold rounded-t-xl"
+        className="flex items-center justify-between px-4 py-2.5 text-[14px] font-semibold rounded-t-xl"
         style={{
           background: "var(--tf-chrome)",
           borderBottom: "1px solid var(--tf-border)",
@@ -56,7 +56,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({ title, onClose, children
           <X size={14} />
         </button>
       </div>
-      <div className="p-4 text-[13px] rounded-b-xl max-h-[78vh] overflow-auto">{children}</div>
+      <div className="p-4 text-[14px] rounded-b-xl max-h-[78vh] overflow-auto">{children}</div>
     </div>
   </div>, document.body);
 };
@@ -257,7 +257,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
                 theme: e.target.value as "system" | "dark" | "light",
               })
             }
-            className="px-2.5 py-1.5 rounded-md outline-none text-[13px]"
+            className="px-2.5 py-1.5 rounded-md outline-none text-[14px]"
             style={{
               background: "var(--tf-chrome)",
               border: "1px solid var(--tf-border)",
@@ -284,7 +284,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
                 defaultShell: e.target.value as "cmd" | "powershell" | "wt",
               })
             }
-            className="px-2.5 py-1.5 rounded-md outline-none text-[13px]"
+            className="px-2.5 py-1.5 rounded-md outline-none text-[14px]"
             style={{
               background: "var(--tf-chrome)",
               border: "1px solid var(--tf-border)",
@@ -462,7 +462,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
             onKeyDown={(e) => {
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
-            className="w-44 px-2 h-8 rounded-md outline-none text-[13px]"
+            className="w-44 px-2 h-8 rounded-md outline-none text-[14px]"
             style={{ background: "var(--tf-chrome)", border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
           />
         </div>
@@ -481,7 +481,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
                 conflictDefault: e.target.value as "ask" | "rename" | "overwrite" | "skip",
               })
             }
-            className="px-2.5 py-1.5 rounded-md outline-none text-[13px]"
+            className="px-2.5 py-1.5 rounded-md outline-none text-[14px]"
             style={{ background: "var(--tf-chrome)", border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
           >
             <option value="ask">每次询问（默认）</option>
@@ -514,7 +514,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
               }
               updateSettings({ powerAction: value });
             }}
-            className="px-2.5 py-1.5 rounded-md outline-none text-[13px]"
+            className="px-2.5 py-1.5 rounded-md outline-none text-[14px]"
             style={{ background: "var(--tf-chrome)", border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
           >
             <option value="none">不操作</option>
@@ -530,7 +530,7 @@ export const SettingsModal: React.FC<{ onClose: () => void }> = ({
               取消勾选可隐藏对应列；列宽可在列表表头拖动边缘调整
             </div>
           </div>
-          <div className="flex items-center gap-3 text-[13px]">
+          <div className="flex items-center gap-3 text-[14px]">
             {([
               ["type", "类型"],
               ["modified", "修改日期"],

@@ -491,7 +491,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ onClose, onOpenC
             <span className="flex items-center gap-2 min-w-0">
               <span className="truncate">{res.name}</span>
               {!res.isDir && (
-                <span className="text-[11px] tabular shrink-0" style={{ color: "var(--tf-muted)" }}>
+                <span className="text-[12px] tabular shrink-0" style={{ color: "var(--tf-muted)" }}>
                   {formatBytes(res.size)}
                 </span>
               )}
@@ -502,14 +502,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ onClose, onOpenC
                 {res.snippet}
               </span>
             ) : (
-              <span className="block text-[11px] truncate" style={{ color: "var(--tf-muted)" }}>
+              <span className="block text-[12px] truncate" style={{ color: "var(--tf-muted)" }}>
                 {res.path}
               </span>
             )}
           </span>
         </span>
         {res.snippet && (
-          <span className="text-[11px] truncate max-w-[180px] shrink-0" style={{ color: "var(--tf-muted)" }} title={res.path}>
+          <span className="text-[12px] truncate max-w-[180px] shrink-0" style={{ color: "var(--tf-muted)" }} title={res.path}>
             {res.path}
           </span>
         )}
@@ -696,7 +696,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ onClose, onOpenC
           )}
         </div>
 
-        <div ref={listRef} id="palette-list" role="listbox" className="overflow-y-auto p-1.5 text-[13.5px] space-y-0.5">
+        <div ref={listRef} id="palette-list" role="listbox" className="overflow-y-auto p-1.5 text-[14px] space-y-0.5">
           {showSuggestions && savedSearches.length > 0 && (
             <div className="px-3 pt-1.5 pb-1 text-xs font-semibold" style={{ color: "var(--tf-muted)" }}>
               已保存的搜索

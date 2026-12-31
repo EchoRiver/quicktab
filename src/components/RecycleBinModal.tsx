@@ -172,7 +172,7 @@ export const RecycleBinModal: React.FC<RecycleBinModalProps> = ({
       >
         {/* Header */}
         <div
-          className="flex items-center justify-between gap-3 px-4 py-3 text-[13.5px] shrink-0 rounded-t-xl"
+          className="flex items-center justify-between gap-3 px-4 py-3 text-[14px] shrink-0 rounded-t-xl"
           style={{
             background: "var(--tf-chrome)",
             borderBottom: "1px solid var(--tf-border)",
@@ -281,7 +281,7 @@ export const RecycleBinModal: React.FC<RecycleBinModalProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索文件名或原位置..."
-              className="w-full h-8 pl-8 pr-2.5 rounded-lg text-[13px] outline-none placeholder:text-[var(--tf-muted)]"
+              className="w-full h-8 pl-8 pr-2.5 rounded-lg text-[14px] outline-none placeholder:text-[var(--tf-muted)]"
               style={{
                 background: "var(--tf-chrome)",
                 border: "1px solid var(--tf-border)",
@@ -298,21 +298,21 @@ export const RecycleBinModal: React.FC<RecycleBinModalProps> = ({
         >
           {loading && items.length === 0 ? (
             <div
-              className="py-12 text-center text-[13px]"
+              className="py-12 text-center text-[14px]"
               style={{ color: "var(--tf-muted)" }}
             >
               正在读取系统回收站...
             </div>
           ) : error ? (
             <div
-              className="py-12 text-center text-[13px]"
+              className="py-12 text-center text-[14px]"
               style={{ color: "var(--tf-danger)" }}
             >
               {error}
             </div>
           ) : filtered.length === 0 ? (
             <div
-              className="py-14 text-center text-[13px]"
+              className="py-14 text-center text-[14px]"
               style={{ color: "var(--tf-muted)" }}
             >
               {query ? `没有匹配 “${query}” 的记录` : "回收站是空的"}
@@ -325,7 +325,7 @@ export const RecycleBinModal: React.FC<RecycleBinModalProps> = ({
                   <div
                     key={item.id}
                     onClick={() => toggleOne(item.id)}
-                    className="tf-row flex items-center gap-3 px-4 py-2.5 cursor-pointer text-[13.5px]"
+                    className="tf-row flex items-center gap-3 px-4 py-2.5 cursor-pointer text-[14px]"
                     style={{
                       background: checked ? "var(--tf-selected)" : "transparent",
                     }}
@@ -396,7 +396,7 @@ export const RecycleBinModal: React.FC<RecycleBinModalProps> = ({
 
         {/* Footer bulk actions */}
         <div
-          className="flex items-center justify-between px-4 py-2.5 text-[13px] shrink-0 rounded-b-xl"
+          className="flex items-center justify-between px-4 py-2.5 text-[14px] shrink-0 rounded-b-xl"
           style={{
             background: "var(--tf-chrome)",
             borderTop: "1px solid var(--tf-border)",

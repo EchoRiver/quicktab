@@ -166,7 +166,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const heading = (label: string) => (
     <div
       key={`h-${label}`}
-      className="px-3 pt-1.5 pb-0.5 text-[11px] font-semibold tracking-wide"
+      className="px-3 pt-1.5 pb-0.5 text-[12px] font-semibold tracking-wide"
       style={{ color: "var(--tf-muted)" }}
     >
       {label}
@@ -178,7 +178,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       ref={ref}
       role="menu"
       aria-label={menu.target ? `“${menu.target.name}”的菜单` : "当前目录菜单"}
-      className="fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto w-[268px] rounded-lg py-1.5 text-[13px] select-none"
+      className="fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto w-[286px] rounded-lg py-1.5 text-[14px] select-none"
       style={{
         left: menu.x,
         top: menu.y,
@@ -264,7 +264,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               <button
                 type="button"
                 role="menuitem"
-                className="ml-1 text-[11px] cursor-pointer hover:underline"
+                className="ml-1 text-[12px] cursor-pointer hover:underline"
                 style={{ color: "var(--tf-muted)" }}
                 onClick={() => act("folderColor", "")}
               >

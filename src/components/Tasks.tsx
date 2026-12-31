@@ -64,7 +64,7 @@ export function Tasks({
     <ModalShell title="任务中心" onClose={close}>
       <div className="space-y-3">
         {jobs.length === 0 && (
-          <div className="text-[13px]" style={{ color: "var(--tf-muted)" }}>
+          <div className="text-[14px]" style={{ color: "var(--tf-muted)" }}>
             当前没有正在进行的传输任务
           </div>
         )}
@@ -98,7 +98,7 @@ export function Tasks({
                   </button>
                 </div>
               </div>
-              <div className="truncate text-[13px]" title={job.currentFile}>
+              <div className="truncate text-[14px]" title={job.currentFile}>
                 {job.currentFile || "正在准备…"}
               </div>
               <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--tf-border)" }}>
@@ -123,7 +123,7 @@ export function Tasks({
           );
         })}
         <div className="flex justify-between items-center pt-1" style={{ color: "var(--tf-muted)" }}>
-          <span className="text-[13px]">操作历史 · 最近 100 条（已保存，重启后仍可查看）</span>
+          <span className="text-[14px]">操作历史 · 最近 100 条（已保存，重启后仍可查看）</span>
           <button
             className="text-xs cursor-pointer hover:underline disabled:opacity-40"
             disabled={!history.length}
@@ -133,12 +133,12 @@ export function Tasks({
           </button>
         </div>
         {!history.length && (
-          <div className="py-6 text-center text-[13px]" style={{ color: "var(--tf-muted)" }}>
+          <div className="py-6 text-center text-[14px]" style={{ color: "var(--tf-muted)" }}>
             暂无已结束的操作
           </div>
         )}
         {history.map((item) => (
-          <div key={item.id} className="space-y-1 pb-2 text-[13px]" style={{ borderBottom: "1px solid var(--tf-border)" }}>
+          <div key={item.id} className="space-y-1 pb-2 text-[14px]" style={{ borderBottom: "1px solid var(--tf-border)" }}>
             <div className="flex justify-between">
               <strong>
                 {item.label}

@@ -96,7 +96,7 @@ export const DuplicateFinder: React.FC<{ onClose: () => void }> = ({ onClose }) 
   return (
     <ModalShell title={`查找重复文件 · ${root}`} onClose={() => !busy && onClose()}>
       <div className="space-y-3">
-        <div className="flex items-center justify-between gap-2 text-[13px]">
+        <div className="flex items-center justify-between gap-2 text-[14px]">
           <span style={{ color: "var(--tf-muted)" }}>
             {loading
               ? "正在扫描当前目录及子目录（跳过 node_modules / .git 等）…"
@@ -118,7 +118,7 @@ export const DuplicateFinder: React.FC<{ onClose: () => void }> = ({ onClose }) 
         </div>
 
         {error && (
-          <div className="p-3 rounded-md text-[13px]" role="alert" style={{ color: "var(--tf-danger)", background: "var(--tf-chrome)" }}>
+          <div className="p-3 rounded-md text-[14px]" role="alert" style={{ color: "var(--tf-danger)", background: "var(--tf-chrome)" }}>
             {error}
           </div>
         )}
@@ -128,7 +128,7 @@ export const DuplicateFinder: React.FC<{ onClose: () => void }> = ({ onClose }) 
             {groups.map((g, gi) => (
               <div
                 key={g.hash}
-                className="rounded-lg overflow-hidden text-[13px]"
+                className="rounded-lg overflow-hidden text-[14px]"
                 style={{ border: "1px solid var(--tf-border)" }}
               >
                 <div
@@ -166,12 +166,12 @@ export const DuplicateFinder: React.FC<{ onClose: () => void }> = ({ onClose }) 
                         <span className="block truncate" title={p}>
                           {name}
                           {i === 0 && (
-                            <span className="ml-1.5 text-[11px]" style={{ color: "var(--tf-success)" }}>
+                            <span className="ml-1.5 text-[12px]" style={{ color: "var(--tf-success)" }}>
                               原始
                             </span>
                           )}
                         </span>
-                        <span className="block truncate text-[11px]" style={{ color: "var(--tf-muted)" }} title={parent}>
+                        <span className="block truncate text-[12px]" style={{ color: "var(--tf-muted)" }} title={parent}>
                           {parent}
                         </span>
                       </span>
@@ -190,7 +190,7 @@ export const DuplicateFinder: React.FC<{ onClose: () => void }> = ({ onClose }) 
           <div className="flex gap-2">
             <button
               type="button"
-              className="px-3 h-8 rounded-md text-[13px] cursor-pointer hover:bg-[var(--tf-hover)]"
+              className="px-3 h-8 rounded-md text-[14px] cursor-pointer hover:bg-[var(--tf-hover)]"
               style={{ color: "var(--tf-muted)" }}
               disabled={busy}
               onClick={onClose}
@@ -199,7 +199,7 @@ export const DuplicateFinder: React.FC<{ onClose: () => void }> = ({ onClose }) 
             </button>
             <button
               type="button"
-              className="flex items-center gap-1 px-3 h-8 rounded-md text-[13px] font-semibold cursor-pointer disabled:opacity-40"
+              className="flex items-center gap-1 px-3 h-8 rounded-md text-[14px] font-semibold cursor-pointer disabled:opacity-40"
               style={{ background: "var(--tf-danger)", color: "#fff" }}
               disabled={checked.size === 0 || busy}
               onClick={() => void removeChecked()}

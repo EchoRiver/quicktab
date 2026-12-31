@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Slightly larger small-text scale than Tailwind defaults for comfortable Chinese UI text. */
+@theme {
+  --text-xs: 13px;
+  --text-xs--line-height: 1.5;
+  --text-sm: 14px;
+  --text-sm--line-height: 1.5;
+}
+
 :root,
 .theme-dark {
   --tf-chrome: #16181d;
@@ -9,7 +17,7 @@
   --tf-selected: rgba(59, 130, 246, 0.24);
   --tf-selected-muted: rgba(59, 130, 246, 0.11);
   --tf-border: rgba(255, 255, 255, 0.085);
-  --tf-text: #eef0f5;
+  --tf-text: #e4e8f0;
   --tf-muted: #98a1b5;
   --tf-accent: #3b82f6;
   --tf-accent-soft: rgba(59, 130, 246, 0.18);
@@ -59,9 +67,16 @@ body,
   width: 100%;
   background: var(--tf-chrome);
   color: var(--tf-text);
-  font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
   font-size: 14px;
-  -webkit-font-smoothing: auto;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  /* Grayscale antialiasing: avoids subpixel colour fringes that read as an outline on dark themes. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-synthesis: none;
+  text-shadow: none;
   overflow: hidden;
 }
 

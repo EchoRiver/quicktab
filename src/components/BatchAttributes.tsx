@@ -58,10 +58,10 @@ export const BatchAttributesDialog: React.FC<{
   };
 
   const select = (label: string, value: AttrChoice, set: (v: AttrChoice) => void) => (
-    <label className="flex items-center justify-between gap-3 text-[13px]">
+    <label className="flex items-center justify-between gap-3 text-[14px]">
       <span>{label}</span>
       <select
-        className="px-2 h-8 rounded-md outline-none text-[13px]"
+        className="px-2 h-8 rounded-md outline-none text-[14px]"
         style={{ background: "var(--tf-chrome)", border: "1px solid var(--tf-border)", color: "var(--tf-text)" }}
         value={value}
         onChange={(e) => set(e.target.value as AttrChoice)}
@@ -95,7 +95,7 @@ export const BatchAttributesDialog: React.FC<{
         <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
-            className="px-3 h-8 rounded-md text-[13px] cursor-pointer hover:bg-[var(--tf-hover)]"
+            className="px-3 h-8 rounded-md text-[14px] cursor-pointer hover:bg-[var(--tf-hover)]"
             style={{ color: "var(--tf-muted)" }}
             disabled={busy}
             onClick={onClose}
@@ -104,7 +104,7 @@ export const BatchAttributesDialog: React.FC<{
           </button>
           <button
             type="button"
-            className="px-3.5 h-8 rounded-md text-[13px] font-semibold cursor-pointer disabled:opacity-50"
+            className="px-3.5 h-8 rounded-md text-[14px] font-semibold cursor-pointer disabled:opacity-50"
             style={{ background: "var(--tf-accent)", color: "#fff" }}
             disabled={busy}
             onClick={() => void apply()}

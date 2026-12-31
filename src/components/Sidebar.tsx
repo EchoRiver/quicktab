@@ -60,7 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     updateSettings,
     showToast,
   } = useStore();
-  const [sidebarWidth, setSidebarWidth] = useState<number>(settings.sidebarWidth || 200);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(settings.sidebarWidth || 216);
   const resizeCleanupRef = React.useRef<(() => void) | null>(null);
 
   React.useEffect(() => {
@@ -256,7 +256,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (kids === undefined || kids === "loading") {
       return (
         <div
-          className="pl-8 py-1 text-[11.5px]"
+          className="pl-8 py-1 text-[12.5px]"
           style={{ color: "var(--tf-muted)", paddingLeft: 14 + depth * 12 }}
         >
           正在读取…
@@ -285,23 +285,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             aria-label={expandedDirs[child.path] ? `折叠 ${child.name}` : `展开 ${child.name}`}
             aria-expanded={!!expandedDirs[child.path]}
-            className="w-4 h-6 flex items-center justify-center shrink-0 cursor-pointer rounded hover:bg-[var(--tf-hover)]"
+            className="w-4 h-7 flex items-center justify-center shrink-0 cursor-pointer rounded hover:bg-[var(--tf-hover)]"
             style={{ color: "var(--tf-muted)" }}
             onClick={(e) => {
               e.stopPropagation();
               toggleDir(child.path);
             }}
           >
-            {expandedDirs[child.path] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            {expandedDirs[child.path] ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </button>
           <button
             type="button"
             title={`${child.path}\nCtrl+点击在新标签打开`}
-            className="flex-1 min-w-0 flex items-center gap-1.5 py-1 pr-2 text-left cursor-pointer"
+            className="flex-1 min-w-0 flex items-center gap-1.5 py-1.5 pr-2 text-left cursor-pointer"
             onClick={(e) => handleClick(child.path, e)}
           >
             <FolderIcon size={14} color={pinnedFolders[child.path.toLowerCase()]?.color} />
-            <span className="truncate text-[13px]">{child.name}</span>
+            <span className="truncate text-[14px]">{child.name}</span>
           </button>
         </div>
         {renderTreeChildren(child.path, depth + 1)}
@@ -316,18 +316,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ? { background: "var(--tf-accent-soft)", outline: "1px dashed var(--tf-accent)" }
       : {};
   const renderFavoriteIcon = (fav: FavoriteItem, pinColor?: string) => {
-    if (!fav.isFile) return <FolderIcon size={15} color={pinColor} />;
+    if (!fav.isFile) return <FolderIcon size={16} color={pinColor} />;
     const ext = fav.path.split(".").pop()?.toLowerCase() || "";
     if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"].includes(ext)) {
-      return <FileImage size={15} className="shrink-0" style={{ color: pinColor || "#10B981" }} />;
+      return <FileImage size={16} className="shrink-0" style={{ color: pinColor || "#10B981" }} />;
     }
     if (["ts", "tsx", "js", "jsx", "py", "rs", "go", "java", "c", "cpp", "cs", "json", "html", "css"].includes(ext)) {
-      return <FileCode2 size={15} className="shrink-0" style={{ color: pinColor || "#0078D7" }} />;
+      return <FileCode2 size={16} className="shrink-0" style={{ color: pinColor || "#0078D7" }} />;
     }
     if (["txt", "md", "doc", "docx", "pdf", "xls", "xlsx", "csv"].includes(ext)) {
-      return <FileText size={15} className="shrink-0" style={{ color: pinColor || "#0078D7" }} />;
+      return <FileText size={16} className="shrink-0" style={{ color: pinColor || "#0078D7" }} />;
     }
-    return <File size={15} className="shrink-0" style={{ color: pinColor || "var(--tf-muted)" }} />;
+    return <File size={16} className="shrink-0" style={{ color: pinColor || "var(--tf-muted)" }} />;
   };
 
   const renderFavorite = (fav: FavoriteItem) => {
@@ -341,7 +341,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         key={fav.path}
         data-favorite-path={fav.path}
         data-drop-dir={fav.isFile ? undefined : fav.path}
-        className="group flex items-center gap-1 px-2 py-1 rounded-[4px] hover:bg-[var(--tf-hover)]"
+        className="group flex items-center gap-1 px-2 py-1.5 rounded-[4px] hover:bg-[var(--tf-hover)]"
         style={{
           background: active ? "var(--tf-selected)" : undefined,
           color: "var(--tf-text)",
@@ -422,7 +422,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {renderFavoriteIcon(fav, pinColor)}
           <span className="truncate">{fav.label}</span>
           {isMissing && (
-            <span className="text-[10px] px-1 rounded shrink-0" style={{ color: "var(--tf-danger)", border: "1px solid var(--tf-danger)" }}>
+            <span className="text-[11px] px-1 rounded shrink-0" style={{ color: "var(--tf-danger)", border: "1px solid var(--tf-danger)" }}>
               缺失
             </span>
           )}
@@ -503,7 +503,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {node.children.map((child) => renderGroupNode(child, depth + 1))}
           {total === 0 && (
             <div
-              className="pl-4 py-1 text-[11.5px]"
+              className="pl-4 py-1 text-[12.5px]"
               style={{ color: "var(--tf-muted)", opacity: 0.75 }}
             >
               拖到此处加入分组
@@ -546,7 +546,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside
       role="navigation"
       aria-label="目录导航"
-      className="relative shrink-0 px-1.5 py-2 flex flex-col gap-3 overflow-y-auto text-[13px] select-none"
+      className="relative shrink-0 px-1.5 py-2 flex flex-col gap-3 overflow-y-auto text-[14px] select-none"
       style={{
         width: `${sidebarWidth}px`,
         background: "var(--tf-surface)",
@@ -558,14 +558,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onMouseDown={startSidebarResize}
         title="拖动调整侧栏宽度（双击恢复默认）"
         onDoubleClick={() => {
-          setSidebarWidth(200);
-          updateSettings({ sidebarWidth: 200 });
+          setSidebarWidth(216);
+          updateSettings({ sidebarWidth: 216 });
         }}
         className="absolute top-0 right-0 w-1.5 h-full cursor-col-resize z-20 hover:bg-[var(--tf-accent)]/50 transition-colors"
       />
       {/* Quick access */}
       <div>
-        <div className="px-2 pb-1 text-[12px] font-semibold" style={{ color: "var(--tf-muted)" }}>
+        <div className="px-2 pb-1 text-[13px] font-semibold" style={{ color: "var(--tf-muted)" }}>
           快速访问
         </div>
         <div className="space-y-px">
@@ -588,13 +588,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                 }}
                 title={`${item.path}\nCtrl+点击新开标签`}
-                className="w-full flex items-center gap-2 px-2 py-1 rounded-[4px] cursor-pointer hover:bg-[var(--tf-hover)] text-left"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-[4px] cursor-pointer hover:bg-[var(--tf-hover)] text-left"
                 style={{
                   background: active ? "var(--tf-selected)" : "transparent",
                   color: "var(--tf-text)",
                 }}
               >
-                <Icon size={15} className="shrink-0" style={{ color: item.color }} />
+                <Icon size={16} className="shrink-0" style={{ color: item.color }} />
                 <span className="truncate">{item.label}</span>
               </button>
             );
@@ -630,14 +630,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }
             }}
             title="点击打开回收站，或将文件拖入移至回收站"
-            className="w-full flex items-center gap-2 px-2 py-1 rounded-[4px] cursor-pointer hover:bg-[var(--tf-hover)] text-left"
+            className="w-full flex items-center gap-2 px-2 py-1.5 rounded-[4px] cursor-pointer hover:bg-[var(--tf-hover)] text-left"
             style={{
               background: isTrashActive ? "rgba(239,68,68,0.12)" : "transparent",
               color: isTrashActive ? "var(--tf-danger)" : "var(--tf-text)",
               border: isTrashActive ? "1px dashed var(--tf-danger)" : "1px solid transparent",
             }}
           >
-            <Trash2 size={15} className="shrink-0 opacity-85" />
+            <Trash2 size={16} className="shrink-0 opacity-85" />
             <span className="truncate">{isTrashActive ? "松开移入回收站" : "回收站"}</span>
           </button>
         </div>
@@ -658,7 +658,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="cursor-pointer p-1 hover:bg-[var(--tf-hover)] rounded-[4px]"
             onClick={() => editGroup(null, 0)}
           >
-            <FolderPlus size={15} />
+            <FolderPlus size={16} />
           </button>
         </div>
         {!favorites.length && !groups.length && (
@@ -823,7 +823,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Recent locations */}
       {recent.length > 0 && (
         <div>
-          <div className="px-2 pb-1 text-[12px] font-semibold flex items-center gap-1.5" style={{ color: "var(--tf-muted)" }}>
+          <div className="px-2 pb-1 text-[13px] font-semibold flex items-center gap-1.5" style={{ color: "var(--tf-muted)" }}>
             <History size={12} /> 最近访问
           </div>
           <div className="space-y-px">
@@ -833,11 +833,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={p}
                 title={p}
                 onClick={(e) => handleClick(p, e)}
-                className="w-full flex items-center gap-2 px-2 py-1 rounded-[4px] cursor-pointer hover:bg-[var(--tf-hover)] text-left"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-[4px] cursor-pointer hover:bg-[var(--tf-hover)] text-left"
                 style={{ color: "var(--tf-muted)" }}
               >
-                <History size={13} className="shrink-0 opacity-70" />
-                <span className="truncate text-[12.5px]">{p.split(/[\\/]/).filter(Boolean).pop() || p}</span>
+                <History size={14} className="shrink-0 opacity-70" />
+                <span className="truncate text-[13.5px]">{p.split(/[\\/]/).filter(Boolean).pop() || p}</span>
               </button>
             ))}
           </div>
@@ -846,7 +846,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Drives with lazy folder tree */}
       <div>
-        <div className="px-2 pb-1 text-[12px] font-semibold" style={{ color: "var(--tf-muted)" }}>
+        <div className="px-2 pb-1 text-[13px] font-semibold" style={{ color: "var(--tf-muted)" }}>
           此电脑
         </div>
         <div className="space-y-px">
@@ -880,17 +880,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     style={{ color: "var(--tf-muted)" }}
                     onClick={() => toggleDir(d.path)}
                   >
-                    {expandedDirs[d.path] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    {expandedDirs[d.path] ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                   </button>
                   <button
                     type="button"
                     title={tip}
                     onClick={(e) => handleClick(d.path, e)}
-                    className="flex-1 min-w-0 flex items-center gap-2 py-1 pr-2 text-left cursor-pointer"
+                    className="flex-1 min-w-0 flex items-center gap-2 py-1.5 pr-2 text-left cursor-pointer"
                     style={{ color: "var(--tf-text)" }}
                   >
                     <HardDrive
-                      size={15}
+                      size={16}
                       style={{ color: active ? "var(--tf-accent)" : "var(--tf-muted)" }}
                       className="shrink-0"
                     />
