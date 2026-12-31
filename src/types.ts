@@ -18,6 +18,9 @@ export interface DriveInfo {
 }
 
 export interface KnownFolders {
+  music?: string | null;
+  videos?: string | null;
+  objects?: string | null;
   desktop: string | null;
   downloads: string | null;
   documents: string | null;
@@ -142,6 +145,7 @@ export interface AppSettings {
   showHidden: boolean;
   defaultShell: "cmd" | "powershell" | "wt";
   viewMode: "list" | "grid";
+  computerView?: "list" | "grid";
   startMinimized: boolean;
   sidebarWidth?: number;
   closeToTray?: boolean;

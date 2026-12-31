@@ -12,7 +12,7 @@ import type {
   UndoItem,
   Workspace,
 } from "./types";
-import { generateId, getDirTitle, getParentPath, isSamePath, normalizeWinPath } from "./utils";
+import { THIS_PC, generateId, getDirTitle, getParentPath, isSamePath, normalizeWinPath } from "./utils";
 
 function makeTab(path: string): TabState {
   const normalized = normalizeWinPath(path);
@@ -620,7 +620,10 @@ export const useStore = create<AppStore>((set, get) => ({
     const p = pane ?? st.activePane;
     const tab = st.getActiveTab(p);
     const parent = getParentPath(tab.path);
-    if (!parent) return;
+    if (!parent) {
+      if (/^[A-Za-z]:[\\/]?$/.test(tab.path)) st.navigate(THIS_PC, p);
+      return;
+    }
     const nextLastChild = {
       ...st.lastVisitedChild,
       [parent.toLowerCase()]: tab.path,

@@ -1,3 +1,6 @@
+import { ComputerContext } from "./components/Computer";
+import { ExplorerMenu } from "./components/ExplorerMenu";
+import { THIS_PC } from "./utils";
 import { Tasks } from "./components/Tasks";
 import { DialogHost } from "./components/DialogHost";
 import { DuplicateFinder } from "./components/DuplicateFinder";
@@ -75,6 +78,8 @@ export function App() {
   } = useStore();
 
   const [knownFolders, setKnownFolders] = useState<KnownFolders | null>(null);
+  const [addressHost,setAddressHost] = useState<HTMLDivElement | null>(null);
+  const [statusHost,setStatusHost] = useState<HTMLDivElement | null>(null);
   const [drives, setDrives] = useState<DriveInfo[]>([]);
   const [previewState, setPreviewState] = useState<{
     entry: FileEntry;
@@ -208,7 +213,7 @@ export function App() {
               return;
             }
             const cur = useStore.getState().getActiveTab();
-            if (!cur) return;
+            if (!cur || cur.path === THIS_PC) return showToast("请先打开目标文件夹");
             const conflicts = await api.checkConflicts(paths, cur.path);
             let policy: ConflictPolicy = "rename";
             if (conflicts.length > 0) {
@@ -246,19 +251,18 @@ export function App() {
     };
   }, [showToast]);
 
-  // Hydrate initial state + known folders + drives + task history
+  // Slow network drives should not delay restoring the user's tabs.
+  const refreshComputer = React.useCallback(() => {
+    const report = (error: unknown) => showToast(String(error), "error");
+    void api.getKnownFolders().then(setKnownFolders).catch(report);
+    void api.listDrives().then(setDrives).catch(report);
+  }, [showToast]);
+
   useEffect(() => {
     void loadTaskHistory();
-    Promise.all([api.getKnownFolders(), api.listDrives()]).then(
-      ([folders, drvs]) => {
-        setKnownFolders(folders);
-        setDrives(drvs);
-        const fallback =
-          folders.desktop || folders.home || drvs[0]?.path || "C:\\";
-        void hydrate(fallback);
-      }
-    );
-  }, [hydrate]);
+    void hydrate(THIS_PC);
+    refreshComputer();
+  }, [hydrate, refreshComputer]);
 
   // Apply / release the global summon hotkey according to settings
   useEffect(() => {
@@ -374,7 +378,8 @@ export function App() {
       if (e.altKey && e.key.toLowerCase() === "t") {
         e.preventDefault();
         const cur = getActiveTab(activePane);
-        if (cur) void api.openTerminal(cur.path, settings.defaultShell);
+        if (cur && cur.path !== THIS_PC) void api.openTerminal(cur.path, settings.defaultShell);
+        else showToast("请先打开文件夹");
         return;
       }
 
@@ -416,6 +421,7 @@ export function App() {
         (e.altKey && e.key.toLowerCase() === "d")
       ) {
         e.preventDefault();
+        window.dispatchEvent(new CustomEvent("explorer-action",{detail:"address"}));
         pathRef.current?.focus();
         return;
       }
@@ -509,6 +515,7 @@ export function App() {
   ]);
 
   const handleDropFilesToDir = async (destDir: string, isCopy: boolean) => {
+    if (destDir === THIS_PC) return showToast("请拖到具体的文件夹或驱动器");
     if (draggingPaths.length === 0) return;
     const sources = [...draggingPaths];
     setDraggingPaths([]);
@@ -589,6 +596,7 @@ export function App() {
           onRetryDone={() => bumpRefresh()}
         />
       )}
+      <ComputerContext.Provider value={{knownFolders,drives,refresh:refreshComputer}}>
       <TabBar
         onOpenTasks={() => setShowTasks(true)}
         onOpenWorkspaces={() => setShowWorkspaces(true)}
@@ -596,6 +604,9 @@ export function App() {
         onDropFilesToDir={(dest, isCopy) => void handleDropFilesToDir(dest, isCopy)}
       />
 
+      <ExplorerMenu settingsPanel={()=>setShowSettings(true)} tasks={()=>setShowTasks(true)}
+        workspaces={()=>setShowWorkspaces(true)} palette={()=>setShowPalette(true)} recycle={()=>setShowRecycleBin(true)} />
+      <div ref={setAddressHost}/>
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <Sidebar
           knownFolders={knownFolders}
@@ -613,6 +624,8 @@ export function App() {
           >
             <FilePane
               paneId="left"
+              addressHost={splitEnabled ? null : addressHost}
+              statusHost={splitEnabled ? null : statusHost}
               filterInputRef={activePane === "left" ? filterRef : undefined}
               pathInputRef={activePane === "left" ? pathRef : undefined}
               onPreview={(entry, list) => setPreviewState({ entry, list })}
@@ -644,6 +657,9 @@ export function App() {
           )}
         </div>
       </div>
+
+      <div ref={setStatusHost}/>
+      </ComputerContext.Provider>
 
       {/* External OS file drop overlay */}
       {externalDragging && (
@@ -854,7 +870,8 @@ export function App() {
           onClose={() => setShowPalette(false)}
           onOpenCmd={() => {
             const cur = getActiveTab(activePane);
-            if (cur) void api.openTerminal(cur.path, settings.defaultShell);
+            if (cur && cur.path !== THIS_PC) void api.openTerminal(cur.path, settings.defaultShell);
+        else showToast("请先打开文件夹");
           }}
         />
       )}

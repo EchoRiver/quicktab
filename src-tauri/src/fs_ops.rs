@@ -210,6 +210,10 @@ fn list_drives_blocking() -> Vec<DriveInfo> {
 #[tauri::command]
 pub fn get_known_folders() -> KnownFolders {
     KnownFolders {
+        music: dirs::audio_dir().map(|p| p.display().to_string()),
+        videos: dirs::video_dir().map(|p| p.display().to_string()),
+        objects: dirs::home_dir().map(|p| p.join("3D Objects"))
+            .filter(|p| p.is_dir()).map(|p| p.display().to_string()),
         desktop: dirs::desktop_dir().map(|p| p.to_string_lossy().to_string()),
         downloads: dirs::download_dir().map(|p| p.to_string_lossy().to_string()),
         documents: dirs::document_dir().map(|p| p.to_string_lossy().to_string()),

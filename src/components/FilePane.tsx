@@ -1,3 +1,7 @@
+import { createPortal } from "react-dom";
+import { Computer, ComputerContext, computerItems } from "./Computer";
+import { THIS_PC } from "../utils";
+import { Monitor as ComputerIcon, ChevronRight } from "lucide-react";
 import { BatchRename } from "./BatchRename";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -69,6 +73,8 @@ import { ContextMenu, type ContextMenuState } from "./ContextMenu";
 const byName = new Intl.Collator("zh-CN", { numeric: true });
 
 interface FilePaneProps {
+  addressHost?: HTMLElement | null;
+  statusHost?: HTMLElement | null;
   paneId: PaneId;
   onPreview: (entry: FileEntry, allFiles: FileEntry[]) => void;
   onPromptInput: (opts: {
@@ -82,7 +88,7 @@ interface FilePaneProps {
   pathInputRef?: React.RefObject<HTMLInputElement>;
 }
 
-const ROW_HEIGHT = 30;
+const ROW_HEIGHT = 24;
 const GRID_ROW_HEIGHT = 188;
 const IMAGE_EXTS = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"];
 const DEFAULT_COLS: ColumnWidths = { type: 148, modified: 156, size: 96 };
@@ -278,6 +284,8 @@ const PropertiesDialog: React.FC<{
 
 export const FilePane: React.FC<FilePaneProps> = ({
   paneId,
+  addressHost,
+  statusHost,
   onPreview,
   onPromptInput,
   onDropFilesToDir,
@@ -332,6 +340,11 @@ export const FilePane: React.FC<FilePaneProps> = ({
   } = useStore();
 
   const tab = getActiveTab(paneId);
+  const home = tab.path === THIS_PC;
+  const system = React.useContext(ComputerContext);
+  const pcItems = home ? computerItems(system,tab.filter) : null;
+  const place = (host: HTMLElement | null | undefined, row: React.ReactNode) => host ? createPortal(row,host) : row;
+  const refresh = () => home ? system.refresh() : void loadDir();
   const isFocused = activePane === paneId;
 
   const [entries, setEntries] = useState<FileEntry[]>([]);
@@ -580,6 +593,13 @@ export const FilePane: React.FC<FilePaneProps> = ({
     const active = () => isSamePath(useStore.getState().getActiveTab(paneId)?.path || "", tab.path);
     if (!active()) return;
     const id = ++requestId.current;
+    if (tab.path === THIS_PC) {
+      setLoading(false);
+      setError(null);
+      setDiskFree(null);
+      setGitInfo(null);
+      return;
+    }
     const current = () => id === requestId.current && active();
     setLoading(true);
     setError(null);
@@ -623,6 +643,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
     const el = scrollParentRef.current;
     if (el) el.scrollTop = 0;
     void loadDir();
+    if (tab.path === THIS_PC) return;
     void api.watchDir(paneId, tab.path);
     return () => {
       void api.unwatchDir(paneId);
@@ -1135,6 +1156,22 @@ export const FilePane: React.FC<FilePaneProps> = ({
     }
   };
 
+  useEffect(() => {
+    const handle = (e:Event) => {
+      if (!isFocused) return;
+      const action = (e as CustomEvent<string>).detail;
+      if (action === "address") {
+        setPathDraft(tab.path);
+        setEditingPath(true);
+        requestAnimationFrame(()=>pathInputRef?.current?.select());
+      }
+      if (action === "refresh") refresh();
+      if (!home && (action === "folder" || action === "text")) startCreate(action==="folder");
+    };
+    window.addEventListener("explorer-action",handle);
+    return ()=>window.removeEventListener("explorer-action",handle);
+  });
+
   // Expose pane-specific commands via keyboard listener when focused
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1147,6 +1184,12 @@ export const FilePane: React.FC<FilePaneProps> = ({
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
+      if (home) {
+        if (e.key === "F5") { e.preventDefault(); system.refresh(); }
+        if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(paneId); }
+        if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); goForward(paneId); }
+        return;
+      }
       const moveSelection = (nextIdx: number, extend: boolean) => {
         if (visibleEntries.length === 0) return;
         const clamped = Math.max(0, Math.min(visibleEntries.length - 1, nextIdx));
@@ -1557,10 +1600,13 @@ export const FilePane: React.FC<FilePaneProps> = ({
         ? "终端 (Windows Terminal)"
         : "终端 (CMD)";
 
-  const segments = splitPathSegments(tab.path);
+  const segments = [{label:THIS_PC, fullPath:THIS_PC}, ...(home ? [] : splitPathSegments(tab.path).map(seg=>{
+    const volume=system.drives.find(d=>isSamePath(d.path,seg.fullPath));
+    return volume ? {...seg,label:volume.label+" ("+volume.letter+")"} : seg;
+  }))];
   const canBack = tab.historyIndex > 0;
   const canForward = tab.historyIndex < tab.history.length - 1;
-  const canUp = !!getParentPath(tab.path);
+  const canUp = !home;
 
   const openSiblings = async () => {
     if (showSiblings) {
@@ -1734,8 +1780,9 @@ export const FilePane: React.FC<FilePaneProps> = ({
       )}
 
       {/* Address & action toolbar */}
+      {place(addressHost, (
       <div
-        className="relative flex items-center gap-1 px-2 py-1.5 shrink-0"
+        className="classic-address relative flex items-center shrink-0"
         style={{
           background: "var(--tf-surface)",
           borderBottom: "1px solid var(--tf-border)",
@@ -1825,7 +1872,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
         </div>
 
         <div
-          className="flex-1 min-w-0 h-9 px-2 rounded-lg flex items-center text-[14px] overflow-hidden cursor-text"
+          className="crumbs flex-1 min-w-0 h-9 px-2 rounded-lg flex items-center text-[14px] overflow-hidden cursor-text"
           style={{
             background: "var(--tf-surface)",
             border: "1px solid var(--tf-border)",
@@ -1849,6 +1896,10 @@ export const FilePane: React.FC<FilePaneProps> = ({
                   setEditingPath(false);
                 } else if (e.key === "Enter") {
                   const raw = pathDraft.trim().toLowerCase();
+                  if (home && ["cmd","ps","powershell","pwsh","wt","code","code .","explorer","explorer ."].includes(raw)) {
+                    showToast("请先打开文件夹");
+                    return;
+                  }
                   if (raw === "cmd") {
                     setEditingPath(false);
                     await api.openTerminal(tab.path, "cmd");
@@ -1875,7 +1926,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                     return;
                   }
                   const target = normalizeWinPath(pathDraft);
-                  const ok = await api.pathExists(target);
+                  const ok = target === THIS_PC || await api.pathExists(target);
                   if (ok) {
                     navigate(target, paneId);
                     setEditingPath(false);
@@ -1890,6 +1941,8 @@ export const FilePane: React.FC<FilePaneProps> = ({
           ) : (
             <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
               <div className="flex items-center gap-0.5 overflow-x-auto whitespace-nowrap min-w-0">
+                <ComputerIcon size={16} color="#4386b3" fill="#71c6ff" className="shrink-0"/>
+                <ChevronRight size={12}/>
                 {segments.map((seg, i) => (
                   <React.Fragment key={seg.fullPath}>
                     <button
@@ -1912,6 +1965,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                   </React.Fragment>
                 ))}
                 <button
+                  hidden={home || !getParentPath(tab.path)}
                   title="切换到同级文件夹"
                   aria-label="切换到同级文件夹"
                   className="p-1 rounded hover:bg-[var(--tf-hover)] cursor-pointer shrink-0"
@@ -1970,8 +2024,11 @@ export const FilePane: React.FC<FilePaneProps> = ({
           </div>
         )}
 
+        <button type="button" title="刷新 (F5)" className="classic-refresh" onClick={refresh}>
+          <RefreshCw size={13} className={loading?"animate-spin":""}/>
+        </button>
         {/* Filter input */}
-        <div ref={filterContainerRef} className="relative w-44 xl:w-60 shrink-0">
+        <div ref={filterContainerRef} className="classic-search relative shrink-0">
           <Search
             size={15}
             className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -1988,7 +2045,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
                 (e.target as HTMLInputElement).blur();
               }
             }}
-            placeholder="过滤当前目录 (Ctrl+F)"
+            placeholder={`在 ${tab.title} 中搜索`}
             className="w-full h-9 pl-7 pr-6 rounded-lg text-[13.5px] outline-none placeholder:text-[var(--tf-muted)]"
             style={{
               background: "var(--tf-surface)",
@@ -2009,65 +2066,13 @@ export const FilePane: React.FC<FilePaneProps> = ({
           )}
         </div>
 
-        <div className="w-px h-5 mx-0.5 shrink-0" style={{ background: "var(--tf-border)" }} />
-
-        {/* Quick actions */}
-        <button
-          onClick={() => updateSettings({ showFolderSizes: !settings.showFolderSizes })}
-          title={settings.showFolderSizes ? "隐藏文件夹大小（停止按需统计）" : "显示文件夹大小（按需递归统计，跳过云占位与链接）"}
-          aria-label="切换显示文件夹大小"
-          className={`tf-tool-btn ${settings.showFolderSizes ? "is-active" : ""}`}
-        >
-          <Calculator size={16} />
-        </button>
-        <button
-          onClick={() => window.dispatchEvent(new CustomEvent("qt-open-duplicates"))}
-          title="查找重复文件（当前目录及子目录）"
-          aria-label="查找重复文件"
-          className="tf-tool-btn"
-        >
-          <Copy size={15} />
-        </button>
-        <button
-          onClick={() =>
-            updateSettings({ viewMode: settings.viewMode === "list" ? "grid" : "list" })
-          }
-          title={settings.viewMode === "list" ? "切换网格缩略图视图" : "切换列表视图"}
-          aria-label="切换视图"
-          className={`tf-tool-btn ${settings.viewMode === "grid" ? "is-active" : ""}`}
-        >
-          {settings.viewMode === "list" ? <LayoutGrid size={16} /> : <List size={16} />}
-        </button>
-        <button
-          onClick={() => void api.openTerminal(tab.path, settings.defaultShell)}
-          title={`在此处打开${shellName} (Alt+T)`}
-          aria-label="打开终端"
-          className="tf-tool-btn"
-        >
-          <Terminal size={16} />
-        </button>
-        <button
-          onClick={() => updateSettings({ showHidden: !settings.showHidden })}
-          title={settings.showHidden ? "隐藏系统/隐藏文件" : "显示系统/隐藏文件"}
-          aria-label="切换隐藏文件"
-          className={`tf-tool-btn ${settings.showHidden ? "is-active" : ""}`}
-        >
-          {settings.showHidden ? <Eye size={16} /> : <EyeOff size={16} />}
-        </button>
-        <button
-          onClick={() => void loadDir()}
-          title="刷新 (F5)"
-          aria-label="刷新"
-          className="tf-tool-btn"
-        >
-          <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-        </button>
       </div>
+      ))}
 
       {/* Column headers (List view only) */}
-      {settings.viewMode === "list" && (
+      {!home && settings.viewMode === "list" && (
         <div
-          className="flex items-center px-3 h-8 text-[13px] shrink-0 select-none"
+          className="classic-columns flex items-center px-3 h-8 text-[13px] shrink-0 select-none"
           style={{
             color: "var(--tf-muted)",
             borderBottom: "1px solid var(--tf-border)",
@@ -2213,7 +2218,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
             setScrollTop(top, paneId);
           });
         }}
-        onMouseDown={onBlankMouseDown}
+        onMouseDown={home ? undefined : onBlankMouseDown}
         onClick={(e) => {
           const t = e.target as HTMLElement;
           if (suppressBlankClickRef.current) return;
@@ -2226,7 +2231,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
             goUp(paneId);
           }
         }}
-        onContextMenu={(e) => void handleRowContextMenu(e, null)}
+        onContextMenu={home ? undefined : (e) => void handleRowContextMenu(e, null)}
         onDragOver={(e) => {
           if (draggingPaths.length > 0) e.preventDefault();
         }}
@@ -2238,7 +2243,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
           }
         }}
       >
-        {error ? (
+        {home ? <Computer pane={paneId} filter={tab.filter}/> : error ? (
           <div className="p-8 flex flex-col items-center gap-3 text-center text-[14px]" style={{ color: "var(--tf-danger)" }}>
             <div className="break-all max-w-[520px]" role="alert">{error}</div>
             <div className="flex gap-2">
@@ -2546,8 +2551,9 @@ export const FilePane: React.FC<FilePaneProps> = ({
       </div>
 
       {/* Bottom status bar */}
+      {place(statusHost, (
       <div
-        className="flex items-center justify-between px-4 py-2 text-[13.5px] tabular shrink-0 select-none"
+        className="classic-status flex items-center justify-between tabular shrink-0 select-none"
         style={{
           background: "var(--tf-chrome)",
           borderTop: "1px solid var(--tf-border)",
@@ -2555,7 +2561,7 @@ export const FilePane: React.FC<FilePaneProps> = ({
         }}
       >
         <div className="truncate">
-          {visibleEntries.length} 项
+          {pcItems ? pcItems.folders.length + pcItems.drives.length : visibleEntries.length} 个项目
           {selectedEntries.length > 0 &&
             ` | 已选 ${selectedEntries.length} 项${
               selectedTotalSize > 0 ? ` (${formatBytes(selectedTotalSize)})` : ""
@@ -2563,11 +2569,12 @@ export const FilePane: React.FC<FilePaneProps> = ({
           {clipboard?.mode === "cut" && ` | 已剪切 ${clipboard.paths.length} 项`}
         </div>
         <div className="flex items-center gap-3 shrink-0">
-          <span className="hidden md:inline">Alt+Enter：属性</span>
-          <span className="hidden sm:inline">Shift+右键：系统菜单</span>
-          {diskFree !== null && <span>剩余 {formatBytes(diskFree)}</span>}
+          {!home && diskFree !== null && <span>剩余 {formatBytes(diskFree)}</span>}
+          <button title="详细信息" onClick={()=>updateSettings(home ? {computerView:"list"} : {viewMode:"list"})} aria-pressed={(home ? settings.computerView ?? "grid" : settings.viewMode)==="list"}><List size={16}/></button>
+          <button title="大图标" onClick={()=>updateSettings(home ? {computerView:"grid"} : {viewMode:"grid"})} aria-pressed={(home ? settings.computerView ?? "grid" : settings.viewMode)==="grid"}><LayoutGrid size={15}/></button>
         </div>
       </div>
+      ))}
 
       {renameItems.length > 0 && (
         <BatchRename

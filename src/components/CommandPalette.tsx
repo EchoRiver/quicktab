@@ -22,7 +22,7 @@ import { api } from "../api";
 import { confirmDialog } from "../dialogs";
 import { FolderIcon } from "./FolderIcon";
 import type { SavedSearch, SearchMode, SearchResultItem } from "../types";
-import { formatBytes, getParentPath, isSamePath } from "../utils";
+import { THIS_PC, formatBytes, getParentPath, isSamePath } from "../utils";
 
 interface CommandPaletteProps {
   onClose: () => void;
@@ -266,6 +266,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ onClose, onOpenC
     let active = true;
     const timer = window.setTimeout(() => {
       const root = globalSearch && searchMode !== "content" ? "" : currentDir;
+      if (root === THIS_PC) {
+        setSearching(false);
+        setSearchError("请先打开文件夹，或切换到全盘文件名搜索");
+        return;
+      }
       api
         .searchFiles(root, q, 25, searchMode)
         .then((items) => {

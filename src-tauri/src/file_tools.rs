@@ -138,13 +138,13 @@ pub async fn thumbnail_source(path: String) -> Result<tauri::ipc::Response, Stri
 /// Extracts a thumbnail (or fallback icon) via the Windows Shell for videos, PDFs, Office files, etc.
 /// Response layout: u32 LE width, u32 LE height, then width*height BGRA pixels (top-down).
 #[tauri::command]
-pub async fn shell_thumbnail(path: String, size: Option<u32>) -> Result<tauri::ipc::Response, String> {
-    tauri::async_runtime::spawn_blocking(move || shell_thumbnail_blocking(&path, size.unwrap_or(256)))
+pub async fn shell_thumbnail(path: String, size: Option<u32>, icon_only: Option<bool>) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || shell_thumbnail_blocking(&path, size.unwrap_or(256).clamp(16, 512), icon_only.unwrap_or(false)))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn shell_thumbnail_blocking(path: &str, size: u32) -> Result<tauri::ipc::Response, String> {
+fn shell_thumbnail_blocking(path: &str, size: u32, icon_only: bool) -> Result<tauri::ipc::Response, String> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::Graphics::Gdi::{
@@ -152,10 +152,19 @@ fn shell_thumbnail_blocking(path: &str, size: u32) -> Result<tauri::ipc::Respons
         BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
     };
     use windows::Win32::UI::Shell::{
-        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK,
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
     };
 
-    if !Path::new(path).is_file() {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) { unsafe { CoUninitialize() } }
+    }
+    let _com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok().then(|| Apartment);
+    if icon_only && !Path::new(path).is_absolute() {
+        return Err("需要绝对路径".into());
+    }
+    if !icon_only && !Path::new(path).is_file() {
         return Err("文件不存在".into());
     }
     let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
@@ -170,7 +179,7 @@ fn shell_thumbnail_blocking(path: &str, size: u32) -> Result<tauri::ipc::Respons
                     cx: size as i32,
                     cy: size as i32,
                 },
-                SIIGBF_BIGGERSIZEOK,
+                if icon_only { SIIGBF_ICONONLY } else { SIIGBF_BIGGERSIZEOK },
             )
             .map_err(|e| format!("无法获取系统缩略图: {e}"))?
     };
@@ -256,6 +265,23 @@ mod tests {
         assert_eq!(fs::read(temp.path().join("x")).unwrap(), b"a");
         assert!(temp.path().join("b").exists());
     }
+    #[test]
+    fn explorer_shell_icons_have_visible_pixels() {
+        use tauri::ipc::{InvokeResponseBody, IpcResponse};
+        let folder = tempfile::tempdir().unwrap();
+        let drive = folder.path().ancestors().last().unwrap();
+        for path in [folder.path(), drive] {
+            for size in [16, 48] {
+                let image = shell_thumbnail_blocking(path.to_str().unwrap(), size, true).unwrap();
+                let InvokeResponseBody::Raw(bytes) = image.body().unwrap() else {
+                    panic!("expected BGRA icon");
+                };
+                assert!(bytes[8..].chunks_exact(4).any(|pixel| pixel[3] != 0));
+            }
+        }
+        assert!(shell_thumbnail_blocking("此电脑", 48, true).is_err());
+    }
+
     #[test]
     fn preview_restricts_extensions() {
         let t = tempfile::tempdir().unwrap();

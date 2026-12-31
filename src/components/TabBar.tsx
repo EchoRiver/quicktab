@@ -1,3 +1,4 @@
+import { THIS_PC } from "../utils";
 import React, { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -257,7 +258,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   return (
     <div
-      className="flex items-center justify-between pl-2 h-10 gap-1 shrink-0 select-none relative"
+      className="classic-title flex items-center justify-between pl-2 h-10 gap-1 shrink-0 select-none relative"
       style={{
         background: "var(--tf-chrome)",
         borderBottom: "1px solid var(--tf-border)",
@@ -269,6 +270,7 @@ export const TabBar: React.FC<TabBarProps> = ({
         }
       }}
     >
+      <button className="pc-shortcut" title="此电脑" onClick={()=>navigate(THIS_PC, activePane)}><Monitor size={16} fill="#59b5ff" color="#376e98"/></button>
       {/* Left: Pinned folders + Explorer-style Tabs */}
       <div className="flex items-end gap-1 min-w-0 overflow-x-auto flex-1 h-full pt-1">
 
@@ -409,11 +411,11 @@ export const TabBar: React.FC<TabBarProps> = ({
                   marginBottom: isActive ? "-1px" : "0",
                 }}
               >
-                <FolderIcon
+                {tab.path !== THIS_PC && <FolderIcon
                   size={15}
                   color={pin?.color}
                   muted={!isActive && !pin}
-                />
+                />}
                 <span className="truncate flex-1">{tab.title}</span>
                 {tab.pinned && <Pin size={13} className="shrink-0" color="var(--tf-accent)" />}
                 {!tab.pinned && leftTabs.length > 1 && (
@@ -485,7 +487,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 
       {/* Right actions + native Windows-style window controls */}
       <div className="flex items-center shrink-0 h-full">
-        <div className="flex items-center gap-0.5 pr-1.5">
+        <div className="title-actions flex items-center gap-0.5 pr-1.5">
           <button
             onClick={toggleSplit}
             title="切换左右分屏 (Ctrl+E)"

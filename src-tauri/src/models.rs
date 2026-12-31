@@ -26,6 +26,9 @@ pub struct DriveInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KnownFolders {
+    pub music: Option<String>,
+    pub videos: Option<String>,
+    pub objects: Option<String>,
     pub desktop: Option<String>,
     pub downloads: Option<String>,
     pub documents: Option<String>,

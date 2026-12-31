@@ -206,3 +206,5 @@ export function matchesFilter(name: string, query: string): boolean {
 export function favoriteTarget(x: number, y: number) {
   return document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-favorite-group]")?.dataset.favoriteGroup;
 }
+
+export const THIS_PC = "此电脑";

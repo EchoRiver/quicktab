@@ -207,3 +207,14 @@ test("sync browse mirrors navigation into the other pane", () => {
   st().updateSettings({ syncBrowse: false });
   useStore.setState({ splitEnabled: false, activePane: "left" });
 });
+
+test("drive root navigates up to This PC and preserves history", () => {
+  const st = useStore.getState;
+  st().navigate("D:\\", "left");
+  st().goUp("left");
+  assert.equal(st().getActiveTab("left").path, "此电脑");
+  st().goBack("left");
+  assert.equal(st().getActiveTab("left").path, "D:\\");
+  st().goForward("left");
+  assert.equal(st().getActiveTab("left").path, "此电脑");
+});

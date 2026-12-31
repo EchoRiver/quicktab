@@ -16,15 +16,20 @@ if (location.search.includes("folders")) {
     entries[i] = {...entries[i], name, path:root + "\\" + name, isDir:true, extension:""};
   }
 }
+const pc=new URL(window.location.href).searchParams.has("pc");
+if (pc) document.title="QuickTab · 此电脑预览";
 mockIPC((cmd,p) => {
   switch (cmd) {
-    case "get_known_folders": return {desktop:root};
-    case "list_drives": return [];
+    case "get_known_folders": return {desktop:root, downloads:"C:/Downloads", pictures:"C:/Pictures", documents:"C:/Documents", videos:"C:/Videos", music:"C:/Music", objects:"C:/3D Objects"};
+    case "list_drives": return ["系统","工作","软件","备份","资料"].map((label,i)=>{
+      const letter=String.fromCharCode(67+i)+":";
+      return {letter,path:letter+"\\",label,totalBytes:401*2**30,freeBytes:[53,166,239,115,22][i]*2**30};
+    });
     case "list_dir": return entries.slice();
     case "get_disk_free": return 123456789;
     case "load_app_json":
-      if (p.name === "settings.json") return JSON.stringify({theme:"light",viewMode:"grid"});
-      if (p.name === "favorites.json") return JSON.stringify([{label:"设计",group:"素材库",path:root}]);
+      if (p.name === "settings.json") return JSON.stringify({theme:"light",viewMode:pc?"list":"grid",startupPath:pc?"此电脑":root});
+      if (p.name === "favorites.json") return pc ? null : JSON.stringify([{label:"设计",group:"素材库",path:root}]);
       return null;
     case "batch_rename": {
       const originals = [], created = [];

@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import "./explorer.css";
 
 // Apply the cached theme class before React renders so light-theme users never see a dark flash.
 try {

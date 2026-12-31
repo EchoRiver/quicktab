@@ -1,3 +1,6 @@
+import { computerItems, ComputerContext, ShellIcon } from "./Computer";
+import { THIS_PC } from "../utils";
+import { Star, Pin } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ChevronDown,
@@ -60,7 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     updateSettings,
     showToast,
   } = useStore();
-  const [sidebarWidth, setSidebarWidth] = useState<number>(settings.sidebarWidth || 216);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(settings.sidebarWidth || 164);
   const resizeCleanupRef = React.useRef<(() => void) | null>(null);
 
   React.useEffect(() => {
@@ -213,6 +216,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const activeTab = getActiveTab(activePane);
   const currentPath = activeTab?.path || "";
 
+  const [showQuick, setShowQuick] = useState(true);
+  const [showComputer, setShowComputer] = useState(true);
+  const {folders} = computerItems(React.useContext(ComputerContext));
   const quickLinks = [
     { label: "桌面", path: knownFolders?.desktop, icon: Monitor, color: "#3B82F6" },
     { label: "下载", path: knownFolders?.downloads, icon: Download, color: "#10B981" },
@@ -546,7 +552,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside
       role="navigation"
       aria-label="目录导航"
-      className="relative shrink-0 px-1.5 py-2 flex flex-col gap-3 overflow-y-auto text-[14px] select-none"
+      className="classic-tree relative shrink-0 flex flex-col overflow-y-auto select-none"
       style={{
         width: `${sidebarWidth}px`,
         background: "var(--tf-surface)",
@@ -558,17 +564,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onMouseDown={startSidebarResize}
         title="拖动调整侧栏宽度（双击恢复默认）"
         onDoubleClick={() => {
-          setSidebarWidth(216);
-          updateSettings({ sidebarWidth: 216 });
+          setSidebarWidth(164);
+          updateSettings({ sidebarWidth: 164 });
         }}
         className="absolute top-0 right-0 w-1.5 h-full cursor-col-resize z-20 hover:bg-[var(--tf-accent)]/50 transition-colors"
       />
-      {/* Quick access */}
-      <div>
-        <div className="px-2 pb-1 text-[13px] font-semibold" style={{ color: "var(--tf-muted)" }}>
-          快速访问
-        </div>
-        <div className="space-y-px">
+      <div className="quick-section">
+        <button className="tree-title" aria-expanded={showQuick} onClick={()=>setShowQuick(!showQuick)}>
+          {showQuick ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+          <Star size={14} fill="#1ba5ed" stroke="#0c8aca"/>快速访问
+        </button>
+        <div hidden={!showQuick} className="quick-links">
           {quickLinks.map((item) => {
             const Icon = item.icon;
             const active = isSamePath(currentPath, item.path);
@@ -594,8 +600,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   color: "var(--tf-text)",
                 }}
               >
-                <Icon size={16} className="shrink-0" style={{ color: item.color }} />
+                <ShellIcon path={item.path} Icon={Icon}/>
                 <span className="truncate">{item.label}</span>
+                <Pin className="ml-auto" size={11} color="#929ca4" fill="#929ca4"/>
               </button>
             );
           })}
@@ -663,7 +670,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
         {!favorites.length && !groups.length && (
           <div className="px-2 py-1 text-xs" style={{ color: "var(--tf-muted)" }}>
-            拖入文件或文件夹即可收藏
+            拖到这里即可收藏
           </div>
         )}
         {favorites.filter((f) => !f.group).map(renderFavorite)}
@@ -844,12 +851,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      {/* Drives with lazy folder tree */}
-      <div>
-        <div className="px-2 pb-1 text-[13px] font-semibold" style={{ color: "var(--tf-muted)" }}>
-          此电脑
+      <div className="pc-tree">
+        <div className="tree-title" style={{background:currentPath===THIS_PC ? "var(--tf-selected)" : undefined}}>
+          <button aria-label={showComputer?"折叠此电脑":"展开此电脑"} aria-expanded={showComputer}
+            onClick={()=>setShowComputer(!showComputer)}>
+            {showComputer ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+          </button>
+          <button className="flex items-center gap-1 grow h-full" onClick={e=>handleClick(THIS_PC,e)}>
+            <Monitor size={16} color="#4582aa" fill="#71c6ff"/>此电脑
+          </button>
         </div>
-        <div className="space-y-px">
+        <div hidden={!showComputer}>
+          {folders.map(f=><div key={f.path}>
+            <div className="tree-entry" data-drop-dir={f.path}
+              style={{background:isSamePath(currentPath,f.path) ? "var(--tf-selected)" : undefined}}>
+              <button aria-label={"展开或折叠"+f.label} aria-expanded={!!expandedDirs[f.path]} onClick={()=>toggleDir(f.path)}>
+                {expandedDirs[f.path] ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+              </button>
+              <button title={f.path} className="flex items-center gap-1 grow h-full" onClick={e=>handleClick(f.path,e)}>
+                <ShellIcon path={f.path} Icon={f.Icon}/>{f.label}
+              </button>
+            </div>
+            {expandedDirs[f.path] && renderTreeChildren(f.path,1)}
+          </div>)}
           {drives.map((d) => {
             const active = isSamePath(currentPath, d.path);
             const tip =
@@ -889,11 +913,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className="flex-1 min-w-0 flex items-center gap-2 py-1.5 pr-2 text-left cursor-pointer"
                     style={{ color: "var(--tf-text)" }}
                   >
-                    <HardDrive
-                      size={16}
-                      style={{ color: active ? "var(--tf-accent)" : "var(--tf-muted)" }}
-                      className="shrink-0"
-                    />
+                    <ShellIcon path={d.path} drive/>
                     <span className="truncate font-normal">
                       {d.label} ({d.letter})
                     </span>

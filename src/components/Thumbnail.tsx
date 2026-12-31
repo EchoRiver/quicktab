@@ -25,7 +25,11 @@ function pump() {
 }
 
 async function renderFromShell(entry: FileEntry): Promise<string> {
-  const raw = await invoke<ArrayBuffer>("shell_thumbnail", { path: entry.path, size: 256 });
+  return shellImage(entry.path, 256, false);
+}
+
+export async function shellImage(path: string, size: number, iconOnly: boolean) {
+  const raw = await invoke<ArrayBuffer>("shell_thumbnail", { path, size, iconOnly });
   const bytes = new Uint8Array(raw);
   if (bytes.length < 8) throw new Error("bad thumbnail");
   const view = new DataView(raw);
@@ -38,15 +42,15 @@ async function renderFromShell(entry: FileEntry): Promise<string> {
   canvas.height = height;
   const ctx = canvas.getContext("2d")!;
   const image = ctx.createImageData(width, height);
-  // GDI returns BGRA; convert to RGBA and force opaque alpha.
+  // Shell icons need transparency. GDI thumbnails can have unused alpha bytes.
   for (let i = 0; i < pixels.length; i += 4) {
     image.data[i] = pixels[i + 2];
     image.data[i + 1] = pixels[i + 1];
     image.data[i + 2] = pixels[i];
-    image.data[i + 3] = 255;
+    image.data[i + 3] = iconOnly ? pixels[i + 3] : 255;
   }
   ctx.putImageData(image, 0, 0);
-  return canvas.toDataURL("image/webp", 0.82);
+  return iconOnly ? canvas.toDataURL() : canvas.toDataURL("image/webp", 0.82);
 }
 
 async function render(entry: FileEntry) {
